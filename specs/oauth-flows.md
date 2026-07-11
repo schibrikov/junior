@@ -3,7 +3,7 @@
 ## Metadata
 
 - Created: 2026-03-03
-- Last Edited: 2026-07-11
+- Last Edited: 2026-06-12
 
 ## Related
 
@@ -210,7 +210,6 @@ Providers define OAuth through plugin manifests:
 - The runtime must not post the authorization URL into the public thread. Slack-thread acknowledgements for auth pauses must stay URL-free and only say that authorization is needed and the private link was sent.
 - Authorization URLs are never returned to the model.
 - Tokens are stored server-side and never appear in sandbox files or model-visible tool arguments.
-- Every generic and MCP OAuth callback HTML response, including success and error pages, disables caching and referrers and applies restrictive CSP and content-type protections.
 - Leases are credential-context-bound; sandbox egress leases are issued lazily when forwarded provider traffic needs them and are scoped to the signed credential/sandbox context plus lease expiry.
 - Target-aware providers may narrow leases only from explicit provider/request context, not guessed command intent.
 
