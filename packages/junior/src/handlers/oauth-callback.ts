@@ -797,20 +797,10 @@ export async function GET(
 
   const statusMessage = stored.pendingMessage
     ? "Your request is being processed in Slack."
-    : "You can close this tab and return to Slack.";
-  const html = `<!DOCTYPE html>
-<html>
-<head><title>${providerLabel} Connected</title></head>
-<body style="font-family: system-ui, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0;">
-  <div style="text-align: center;">
-    <h1>${providerLabel} account connected</h1>
-    <p>${statusMessage}</p>
-  </div>
-</body>
-</html>`;
-
-  return new Response(html, {
-    status: 200,
-    headers: { "Content-Type": "text/html; charset=utf-8" },
-  });
+    : "Your account is ready to use in Slack.";
+  return htmlCallbackResponse(
+    escapeXml(`${providerLabel} account connected`),
+    escapeXml(statusMessage),
+    200,
+  );
 }

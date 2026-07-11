@@ -392,9 +392,18 @@ describe("oauth callback handler", () => {
     );
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("content-security-policy")).toContain(
+      "frame-ancestors 'none'",
+    );
     const body = await response.text();
     expect(body).toContain("<!DOCTYPE html>");
     expect(body).toContain("Sentry account connected");
+    expect(
+      body.match(/You can close this tab and return to Slack\./g),
+    ).toHaveLength(1);
 
     const stored = (await getStoredTokens("U456", "sentry")) as {
       accessToken: string;
