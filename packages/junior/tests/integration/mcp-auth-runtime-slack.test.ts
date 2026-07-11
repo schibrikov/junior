@@ -1,10 +1,7 @@
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
-import {
-  EVAL_MCP_AUTH_CODE,
-  EVAL_MCP_AUTH_PROVIDER,
-} from "../msw/handlers/eval-mcp-auth";
+import { EVAL_MCP_AUTH_PROVIDER } from "../msw/handlers/eval-mcp-auth";
 import {
   getCapturedSlackApiCalls,
   resetSlackApiMockState,
@@ -532,11 +529,14 @@ describe("mcp auth runtime slack integration", () => {
       },
     });
 
+    const callback =
+      await mcpOauthCallbackHarnessModule.authorizeMcpOauthSession(
+        pendingAuthSession!.authSessionId,
+      );
     const response =
       await mcpOauthCallbackHarnessModule.runMcpOauthCallbackRoute({
         provider: EVAL_MCP_AUTH_PROVIDER,
-        state: pendingAuthSession!.authSessionId,
-        code: EVAL_MCP_AUTH_CODE,
+        ...callback,
       });
 
     expect(response.status).toBe(200);
@@ -951,11 +951,14 @@ describe("mcp auth runtime slack integration", () => {
       destination,
     });
 
+    const callback =
+      await mcpOauthCallbackHarnessModule.authorizeMcpOauthSession(
+        pendingAuthSession!.authSessionId,
+      );
     const response =
       await mcpOauthCallbackHarnessModule.runMcpOauthCallbackRoute({
         provider: EVAL_MCP_AUTH_PROVIDER,
-        state: pendingAuthSession!.authSessionId,
-        code: EVAL_MCP_AUTH_CODE,
+        ...callback,
       });
 
     expect(response.status).toBe(200);
