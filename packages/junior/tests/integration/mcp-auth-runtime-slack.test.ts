@@ -529,14 +529,10 @@ describe("mcp auth runtime slack integration", () => {
       },
     });
 
-    const callback =
-      await mcpOauthCallbackHarnessModule.authorizeMcpOauthSession(
-        pendingAuthSession!.authSessionId,
-      );
     const response =
-      await mcpOauthCallbackHarnessModule.runMcpOauthCallbackRoute({
+      await mcpOauthCallbackHarnessModule.completeMcpOauthCallbackRoute({
         provider: EVAL_MCP_AUTH_PROVIDER,
-        ...callback,
+        authSessionId: pendingAuthSession!.authSessionId,
       });
 
     expect(response.status).toBe(200);
@@ -951,14 +947,10 @@ describe("mcp auth runtime slack integration", () => {
       destination,
     });
 
-    const callback =
-      await mcpOauthCallbackHarnessModule.authorizeMcpOauthSession(
-        pendingAuthSession!.authSessionId,
-      );
     const response =
-      await mcpOauthCallbackHarnessModule.runMcpOauthCallbackRoute({
+      await mcpOauthCallbackHarnessModule.completeMcpOauthCallbackRoute({
         provider: EVAL_MCP_AUTH_PROVIDER,
-        ...callback,
+        authSessionId: pendingAuthSession!.authSessionId,
       });
 
     expect(response.status).toBe(200);

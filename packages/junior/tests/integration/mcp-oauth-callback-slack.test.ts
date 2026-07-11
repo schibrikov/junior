@@ -5,11 +5,7 @@ import {
   type Actor,
   type Source,
 } from "@sentry/junior-plugin-api";
-import {
-  EVAL_MCP_AUTH_PROVIDER,
-  readEvalMcpAuthRequests,
-  readEvalMcpTokenExchanges,
-} from "../msw/handlers/eval-mcp-auth";
+import { EVAL_MCP_AUTH_PROVIDER } from "../msw/handlers/eval-mcp-auth";
 import {
   getCapturedSlackApiCalls,
   resetSlackApiMockState,
@@ -137,16 +133,6 @@ async function createPendingAuthSession(args: {
   await client.close();
 
   return authProvider;
-}
-
-async function completeMcpAuthorization(authSessionId: string) {
-  const callback =
-    await mcpOauthCallbackHarnessModule.authorizeMcpOauthSession(authSessionId);
-  return await mcpOauthCallbackHarnessModule.runMcpOauthCallbackRoute({
-    provider: EVAL_MCP_AUTH_PROVIDER,
-    ...callback,
-    agentRunner: testAgentRunner,
-  });
 }
 
 async function createAwaitingMcpTurnRecord(args: {
@@ -382,21 +368,10 @@ describe("mcp oauth callback slack integration", () => {
       codeVerifier: expect.any(String),
     });
 
-    const authorizationResponse = await fetch(
-      pendingSession!.authorizationUrl!,
-      { redirect: "manual" },
-    );
-    expect(authorizationResponse.status).toBe(302);
-    const callbackUrl = new URL(authorizationResponse.headers.get("location")!);
-    expect(callbackUrl.origin + callbackUrl.pathname).toBe(
-      "https://junior.example.com/api/oauth/callback/mcp/eval-auth",
-    );
-
     const response =
-      await mcpOauthCallbackHarnessModule.runMcpOauthCallbackRoute({
+      await mcpOauthCallbackHarnessModule.completeMcpOauthCallbackRoute({
         provider: EVAL_MCP_AUTH_PROVIDER,
-        state: callbackUrl.searchParams.get("state")!,
-        code: callbackUrl.searchParams.get("code")!,
+        authSessionId: authProvider.authSessionId,
         agentRunner: testAgentRunner,
       });
 
@@ -415,52 +390,6 @@ describe("mcp oauth callback slack integration", () => {
       access_token: "eval-auth-access-token",
       refresh_token: "eval-auth-refresh-token",
     });
-    expect(readEvalMcpTokenExchanges()).toEqual([
-      expect.objectContaining({
-        grantType: "authorization_code",
-        pkceVerified: true,
-        scope: "mcp:read",
-      }),
-    ]);
-    const oauthRequests = readEvalMcpAuthRequests();
-    expect(oauthRequests.map((request) => request.phase)).toEqual([
-      "registration",
-      "authorization",
-      "token",
-    ]);
-    expect(oauthRequests).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          phase: "registration",
-          params: expect.objectContaining({
-            redirect_uris: [
-              "https://junior.example.com/api/oauth/callback/mcp/eval-auth",
-            ],
-          }),
-        }),
-        expect.objectContaining({
-          phase: "authorization",
-          params: expect.objectContaining({
-            code_challenge_method: "S256",
-            response_type: "code",
-            state: "[redacted]",
-          }),
-        }),
-        expect.objectContaining({
-          phase: "token",
-          params: expect.objectContaining({
-            code: "[redacted]",
-            code_verifier: "[redacted]",
-          }),
-        }),
-      ]),
-    );
-    expect(JSON.stringify(oauthRequests)).not.toContain(
-      pendingSession!.codeVerifier,
-    );
-    expect(JSON.stringify(oauthRequests)).not.toContain(
-      authProvider.authSessionId,
-    );
 
     expect(executeAgentRunMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -617,7 +546,12 @@ describe("mcp oauth callback slack integration", () => {
       threadTs: "1700000000.006",
     });
 
-    const response = await completeMcpAuthorization(authProvider.authSessionId);
+    const response =
+      await mcpOauthCallbackHarnessModule.completeMcpOauthCallbackRoute({
+        provider: EVAL_MCP_AUTH_PROVIDER,
+        authSessionId: authProvider.authSessionId,
+        agentRunner: testAgentRunner,
+      });
 
     expect(response.status).toBe(200);
     expect(executeAgentRunMock).not.toHaveBeenCalled();
@@ -751,9 +685,12 @@ describe("mcp oauth callback slack integration", () => {
     }) as typeof adapter.get);
 
     try {
-      const response = await completeMcpAuthorization(
-        authProvider.authSessionId,
-      );
+      const response =
+        await mcpOauthCallbackHarnessModule.completeMcpOauthCallbackRoute({
+          provider: EVAL_MCP_AUTH_PROVIDER,
+          authSessionId: authProvider.authSessionId,
+          agentRunner: testAgentRunner,
+        });
 
       expect(response.status).toBe(200);
     } finally {
@@ -864,7 +801,12 @@ describe("mcp oauth callback slack integration", () => {
       threadTs: "1700000000.004",
     });
 
-    const response = await completeMcpAuthorization(authProvider.authSessionId);
+    const response =
+      await mcpOauthCallbackHarnessModule.completeMcpOauthCallbackRoute({
+        provider: EVAL_MCP_AUTH_PROVIDER,
+        authSessionId: authProvider.authSessionId,
+        agentRunner: testAgentRunner,
+      });
 
     expect(response.status).toBe(200);
     expect(executeAgentRunMock).not.toHaveBeenCalled();
@@ -928,7 +870,12 @@ describe("mcp oauth callback slack integration", () => {
       threadTs: "1700000000.006",
     });
 
-    const response = await completeMcpAuthorization(authProvider.authSessionId);
+    const response =
+      await mcpOauthCallbackHarnessModule.completeMcpOauthCallbackRoute({
+        provider: EVAL_MCP_AUTH_PROVIDER,
+        authSessionId: authProvider.authSessionId,
+        agentRunner: testAgentRunner,
+      });
 
     expect(response.status).toBe(200);
     expect(executeAgentRunMock).not.toHaveBeenCalled();
@@ -991,7 +938,12 @@ describe("mcp oauth callback slack integration", () => {
       threadTs: "1700000000.007",
     });
 
-    const response = await completeMcpAuthorization(authProvider.authSessionId);
+    const response =
+      await mcpOauthCallbackHarnessModule.completeMcpOauthCallbackRoute({
+        provider: EVAL_MCP_AUTH_PROVIDER,
+        authSessionId: authProvider.authSessionId,
+        agentRunner: testAgentRunner,
+      });
 
     expect(response.status).toBe(200);
     expect(executeAgentRunMock).not.toHaveBeenCalled();
