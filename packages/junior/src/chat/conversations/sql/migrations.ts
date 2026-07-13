@@ -1,7 +1,15 @@
 /** SQL schema migrations for durable Junior records. */
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
+import {
+  resolveMigrations,
+  runMigrationJournal,
+  type MigrationContextV1,
+  type MigrationRunResult,
+  type MigrationStateV1,
+  type TypeScriptMigrationLoader,
+} from "@sentry/junior-migrations";
+import type { StateAdapter } from "chat";
 import type { JuniorSqlMigrationExecutor } from "@/db/db";
 import { juniorSqlSchema as schema } from "@/db/schema";
 
@@ -43,7 +51,7 @@ SELECT
     return;
   }
 
-  const migrations = readMigrationFiles({ migrationsFolder });
+  const migrations = await resolveMigrations(migrationsFolder);
   const [metrics] = await executor.query<{ complete: boolean }>(`
 SELECT count(*) = 4 AS complete
 FROM information_schema.columns
@@ -92,23 +100,80 @@ CREATE TABLE IF NOT EXISTS drizzle.__drizzle_junior_core (
     await executor.execute(
       `INSERT INTO drizzle.__drizzle_junior_core (hash, created_at)
        VALUES ($1, $2)`,
-      [migration.hash, migration.folderMillis],
+      [migration.hash, migration.when],
     );
   });
 }
 
+function migrationState(stateAdapter: StateAdapter): MigrationStateV1 {
+  return {
+    appendToList: async (key, value, options) => {
+      await stateAdapter.appendToList(key, value, options);
+    },
+    delete: async (key) => {
+      await stateAdapter.delete(key);
+    },
+    get: async (key) => await stateAdapter.get<unknown>(key),
+    getList: async (key) => await stateAdapter.getList(key),
+    set: async (key, value, ttlMs) => {
+      await stateAdapter.set(key, value, ttlMs);
+    },
+  };
+}
+
+/** Project the executor onto the permanent SQL migration capability. */
+function migrationSql(
+  executor: JuniorSqlMigrationExecutor,
+): MigrationContextV1["sql"] {
+  return {
+    execute: executor.execute.bind(executor),
+    query: executor.query.bind(executor),
+    transaction: executor.transaction.bind(executor),
+  };
+}
+
+export type MigrateSchemaOptions =
+  | { mode?: "sql" }
+  | {
+      loadTypeScript: TypeScriptMigrationLoader;
+      log?: MigrationContextV1["log"];
+      mode: "all";
+      runTask: MigrationContextV1["tasks"]["run"];
+      stateAdapter: StateAdapter;
+    };
+
 export { schema };
 
-/** Apply the packaged Drizzle migrations during `junior upgrade`. */
+/** Apply the packaged mixed migration journal, or SQL entries alone in tests. */
 export async function migrateSchema(
   executor: JuniorSqlMigrationExecutor,
-): Promise<void> {
+  options: MigrateSchemaOptions = { mode: "sql" },
+): Promise<MigrationRunResult> {
   const migrationsFolder = migrationFolder();
-  await executor.withMigrationLock(MIGRATIONS_TABLE, async () => {
-    await adoptLegacyMigrationState(executor, migrationsFolder);
-    await executor.migrate({
-      migrationsFolder,
-      migrationsTable: MIGRATIONS_TABLE,
-    });
+  const runAll = options.mode === "all";
+  const baseOptions = {
+    beforeRun: async () => {
+      await adoptLegacyMigrationState(executor, migrationsFolder);
+    },
+    executor,
+    migrationsFolder,
+    migrationsTable: MIGRATIONS_TABLE,
+  };
+  if (!runAll) {
+    return await runMigrationJournal({ ...baseOptions, mode: "sql" });
+  }
+  return await runMigrationJournal({
+    ...baseOptions,
+    createContext: ({ progress }): MigrationContextV1 => ({
+      log: options.log ?? (() => {}),
+      progress,
+      sql: migrationSql(executor),
+      state: migrationState(options.stateAdapter),
+      tasks: {
+        run: options.runTask,
+      },
+    }),
+    loadTypeScript: options.loadTypeScript,
+    mode: "all",
   });
 }

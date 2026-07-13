@@ -1,14 +1,23 @@
 # SQL migrations for `@sentry/junior`
 
-This is a standard Drizzle migration folder. `drizzle-kit generate` owns each
-SQL file, snapshot, and journal entry; `junior upgrade` applies the folder with
-Drizzle ORM's migrator before any data backfills run.
+This migration folder extends Drizzle Kit's journal with self-contained
+TypeScript data migrations. Drizzle Kit owns numbering, snapshots, and journal
+entries; `junior upgrade` executes each entry as either `<tag>.sql` or
+`<tag>.ts` through `@sentry/junior-migrations`.
 
 1. Edit the schema under `src/db/schema/`.
 2. Run `pnpm --filter @sentry/junior db:generate --name <migration_name>`.
 3. Commit the generated SQL file and `meta/` changes together.
 
+For a data migration, run
+`pnpm --filter @sentry/junior db:generate:data --name <migration_name>`.
+TypeScript migrations target the versioned migration capability API and must
+not import Junior runtime internals or current feature schemas. Entries that
+adopt pre-journal upgrade code call a versioned host task; new data migrations
+should use the stable SQL, state, and progress capabilities directly.
+
 The `0000_initial.sql` baseline represents the schema already deployed by the
 pre-Drizzle Junior migration runner. During upgrade, existing installations
 adopt that baseline once; new installations execute it normally. All later
-migrations are applied by Drizzle in journal order.
+migrations are applied by Junior in journal order. Drizzle ORM's stock
+`migrate()` function is not compatible with TypeScript entries in this folder.

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { readdirSync } from "node:fs";
 import { createMemoryState } from "@chat-adapter/state-memory";
+import { resolveMigrations } from "@sentry/junior-migrations";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   createMemoryPlugin,
@@ -14,9 +15,8 @@ import {
 import { defineJuniorPlugins } from "@/plugins";
 import { getPluginTools, setPlugins } from "@/chat/plugins/agent-hooks";
 import { migratePluginSchemas } from "@/chat/plugins/migrations";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { closeDb } from "@/chat/db";
-import { migratePluginsToSql } from "@/cli/upgrade/migrations/plugin-sql";
+import { migratePluginJournals } from "@/cli/upgrade/migrations/plugin-journal";
 import { createLocalJuniorSqlFixture } from "../fixtures/sql";
 
 const NEON = vi.hoisted(() => ({
@@ -39,7 +39,6 @@ vi.mock("@/db/executor", () => ({
       db: NEON.sql.db.bind(NEON.sql),
       execute: NEON.sql.execute.bind(NEON.sql),
       query: NEON.sql.query.bind(NEON.sql),
-      migrate: NEON.sql.migrate.bind(NEON.sql),
       transaction: NEON.sql.transaction.bind(NEON.sql),
       withLock: NEON.sql.withLock.bind(NEON.sql),
       withMigrationLock: NEON.sql.withMigrationLock.bind(NEON.sql),
@@ -98,9 +97,7 @@ async function migrateMemorySchema(
 describe("memory plugin host wiring", () => {
   it("adopts exact legacy migration hashes without replaying them", async () => {
     const fixture = await createLocalJuniorSqlFixture();
-    const migrations = readMigrationFiles({
-      migrationsFolder: memoryMigrationsDir(),
-    });
+    const migrations = await resolveMigrations(memoryMigrationsDir());
     const migrationFiles = memoryMigrationFiles();
     expect(migrationFiles).toHaveLength(migrations.length);
 
@@ -149,9 +146,8 @@ CREATE TABLE junior_schema_migrations (
 
   it("does not adopt an unknown memory legacy checksum", async () => {
     const fixture = await createLocalJuniorSqlFixture();
-    const migrationCount = readMigrationFiles({
-      migrationsFolder: memoryMigrationsDir(),
-    }).length;
+    const migrationCount = (await resolveMigrations(memoryMigrationsDir()))
+      .length;
     const [baselineFile] = memoryMigrationFiles();
     expect(baselineFile).toBeDefined();
 
@@ -192,11 +188,10 @@ CREATE TABLE junior_schema_migrations (
     NEON.sql = fixture.sql;
 
     try {
-      const migrationCount = readMigrationFiles({
-        migrationsFolder: memoryMigrationsDir(),
-      }).length;
+      const migrationCount = (await resolveMigrations(memoryMigrationsDir()))
+        .length;
       await expect(
-        migratePluginsToSql({
+        migratePluginJournals({
           io: { info: () => {} },
           pluginSet: defineJuniorPlugins([createMemoryPlugin()]),
           stateAdapter,

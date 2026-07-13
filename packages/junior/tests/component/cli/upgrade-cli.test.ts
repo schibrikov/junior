@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RedisStateAdapter } from "@chat-adapter/state-redis";
+import { createJiti } from "jiti";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getChatConfig } from "@/chat/config";
 import { disconnectStateAdapter, getStateAdapter } from "@/chat/state/adapter";
@@ -19,10 +20,10 @@ import type { PiMessage } from "@/chat/pi/messages";
 import { persistThreadStateById } from "@/chat/runtime/thread-state";
 import { recordAgentTurnSessionSummary } from "@/chat/state/turn-session";
 import { resolveUpgradePluginSet } from "@/cli/upgrade";
-import { agentTurnSessionActorMigration } from "@/cli/upgrade/migrations/agent-turn-session-actor";
+import { migrateAgentTurnSessionActor } from "@/cli/upgrade/migrations/agent-turn-session-actor";
 import { repairConversationUsage } from "@/cli/upgrade/migrations/conversation-usage";
 import { migrateConversationsToSql } from "@/cli/upgrade/migrations/conversations-sql";
-import { redisConversationStateMigration } from "@/cli/upgrade/migrations/redis-conversation-state";
+import { migrateRedisConversationState } from "@/cli/upgrade/migrations/redis-conversation-state";
 import {
   CONVERSATION_ID,
   SLACK_DESTINATION,
@@ -44,6 +45,7 @@ const OTHER_SLACK_DESTINATION = {
   ...SLACK_DESTINATION,
   channelId: "C999",
 } as const;
+const migrationLoader = createJiti(import.meta.url, { moduleCache: false });
 
 const stateOnlyConversationStore: ConversationStore = {
   get: async () => undefined,
@@ -169,7 +171,7 @@ export const plugins = {
     );
 
     await expect(
-      agentTurnSessionActorMigration.run({
+      migrateAgentTurnSessionActor({
         io: { info: () => {} },
         stateAdapter,
       }),
@@ -196,7 +198,7 @@ export const plugins = {
     expect(migratedRecord).not.toHaveProperty("requester");
 
     await expect(
-      agentTurnSessionActorMigration.run({
+      migrateAgentTurnSessionActor({
         io: { info: () => {} },
         stateAdapter,
       }),
@@ -265,7 +267,7 @@ export const plugins = {
     } as unknown as RedisStateAdapter;
 
     await expect(
-      agentTurnSessionActorMigration.run({
+      migrateAgentTurnSessionActor({
         io: { info: () => {} },
         redisStateAdapter,
         stateAdapter,
@@ -290,6 +292,88 @@ export const plugins = {
       ),
     ).resolves.toEqual(expect.objectContaining({ actor: requester }));
   });
+  it("runs journaled TypeScript state migrations exactly once", async () => {
+    const stateAdapter = getStateAdapter();
+    await stateAdapter.connect();
+    const fixture = await createLocalJuniorSqlFixture();
+    const actor = { platform: "api", userId: "migration-user" };
+    const summary = {
+      conversationId: CONVERSATION_ID,
+      sessionId: "session-one",
+      requester: actor,
+    };
+    await stateAdapter.appendToList("junior:agent_turn_session:index", summary);
+    await stateAdapter.appendToList(
+      `junior:agent_turn_session:conversation:${CONVERSATION_ID}:index`,
+      summary,
+    );
+    await stateAdapter.set(
+      `junior:agent_turn_session:${CONVERSATION_ID}:session-one`,
+      summary,
+    );
+
+    try {
+      await expect(
+        migrateSchema(fixture.sql, {
+          loadTypeScript: async (migrationPath) =>
+            await migrationLoader.import<Record<string, unknown>>(
+              migrationPath,
+            ),
+          mode: "all",
+          runTask: async (name) => {
+            if (name === "agent-turn-session-actor-v1") {
+              return await migrateAgentTurnSessionActor({
+                io: { info: () => {} },
+                stateAdapter,
+              });
+            }
+          },
+          stateAdapter,
+        }),
+      ).resolves.toEqual({
+        existing: 0,
+        migrated: 8,
+        scanned: 8,
+        skipped: 0,
+      });
+      await expect(
+        stateAdapter.getList("junior:agent_turn_session:index"),
+      ).resolves.toEqual([
+        {
+          actor,
+          conversationId: CONVERSATION_ID,
+          sessionId: "session-one",
+        },
+      ]);
+      await expect(
+        stateAdapter.get(
+          `junior:agent_turn_session:${CONVERSATION_ID}:session-one`,
+        ),
+      ).resolves.toEqual({
+        actor,
+        conversationId: CONVERSATION_ID,
+        sessionId: "session-one",
+      });
+      await expect(
+        migrateSchema(fixture.sql, {
+          loadTypeScript: async (migrationPath) =>
+            await migrationLoader.import<Record<string, unknown>>(
+              migrationPath,
+            ),
+          mode: "all",
+          runTask: async () => undefined,
+          stateAdapter,
+        }),
+      ).resolves.toEqual({
+        existing: 8,
+        migrated: 0,
+        scanned: 8,
+        skipped: 0,
+      });
+    } finally {
+      await fixture.close();
+    }
+  }, 15_000);
 
   it("migrates legacy conversation work before SQL conversation backfill", async () => {
     const stateAdapter = getStateAdapter();
@@ -317,7 +401,7 @@ export const plugins = {
         stateAdapter,
       };
       const results = [
-        await redisConversationStateMigration.run(context),
+        await migrateRedisConversationState(context),
         await migrateConversationsToSql(context, { target: sqlStore }),
       ];
 
@@ -986,7 +1070,7 @@ WHERE conversation_id = $1
     await persistActiveTurn(CONVERSATION_ID, "turn-timeout");
 
     await expect(
-      redisConversationStateMigration.run({
+      migrateRedisConversationState({
         io: { info: () => {} },
         stateAdapter,
       }),
@@ -1043,7 +1127,7 @@ WHERE conversation_id = $1
     await stateAdapter.set("junior:conversation-work:index", [CONVERSATION_ID]);
 
     await expect(
-      redisConversationStateMigration.run({
+      migrateRedisConversationState({
         io: { info: () => {} },
         stateAdapter,
       }),
@@ -1120,7 +1204,7 @@ WHERE conversation_id = $1
     await stateAdapter.set("junior:conversation-work:index", [CONVERSATION_ID]);
 
     await expect(
-      redisConversationStateMigration.run({
+      migrateRedisConversationState({
         io: { info: () => {} },
         stateAdapter,
       }),
@@ -1154,7 +1238,7 @@ WHERE conversation_id = $1
     await stateAdapter.set("junior:conversation-work:index", [CONVERSATION_ID]);
 
     await expect(
-      redisConversationStateMigration.run({
+      migrateRedisConversationState({
         io: { info: () => {} },
         stateAdapter,
       }),
@@ -1174,7 +1258,7 @@ WHERE conversation_id = $1
     });
 
     await expect(
-      redisConversationStateMigration.run({
+      migrateRedisConversationState({
         io: { info: () => {} },
         stateAdapter,
       }),
@@ -1206,7 +1290,7 @@ WHERE conversation_id = $1
         stateAdapter,
       };
       const results = [
-        await redisConversationStateMigration.run(context),
+        await migrateRedisConversationState(context),
         await migrateConversationsToSql(context, { target: sqlStore }),
       ];
 

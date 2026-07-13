@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { PluginContext } from "./context";
+import type { PluginContext, PluginLogger } from "./context";
 import type { Dispatch, DispatchOptions, DispatchResult } from "./dispatch";
 import { nonBlankStringSchema } from "./schemas";
 import type { PluginReadState, PluginState } from "./state";
@@ -17,16 +17,30 @@ export interface HeartbeatResult {
   dispatchCount?: number;
 }
 
-export interface StorageMigrationResult {
+/** Per-record outcome reported by one versioned plugin migration task. */
+export type PluginMigrationResult = {
   existing: number;
   migrated: number;
   missing: number;
   scanned: number;
   skipped?: number;
+};
+
+/** Stable host capabilities available to a plugin migration task. */
+export interface PluginMigrationContext {
+  db: unknown;
+  log: PluginLogger;
+  state: PluginState;
 }
 
-export interface StorageMigrationContext extends PluginContext {
-  state: PluginState;
+/** Idempotent task invoked only by its owning pending journal entry. */
+export interface PluginMigrationTask {
+  (
+    context: PluginMigrationContext,
+  ):
+    | Promise<PluginMigrationResult | undefined>
+    | PluginMigrationResult
+    | undefined;
 }
 
 export type PluginOperationalTone = "danger" | "good" | "neutral" | "warning";

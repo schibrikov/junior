@@ -80,8 +80,3 @@ export async function migrateConversationHistoryToSql(
     await closeExecutor?.();
   }
 }
-
-export const sqlConversationHistoryMigration = {
-  name: "backfill-agent-steps-sql",
-  run: migrateConversationHistoryToSql,
-};

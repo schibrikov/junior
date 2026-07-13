@@ -578,12 +578,13 @@ export function createSchedulerPlugin() {
           store: schedulerOperationalStore(ctx),
         });
       },
-      async migrateStorage(ctx) {
-        return await migrateSchedulerStateToSql({
+    },
+    migrationTasks: {
+      "scheduler-state-to-sql-v1": async (ctx) =>
+        await migrateSchedulerStateToSql({
           db: ctx.db as SchedulerDb,
           state: ctx.state,
-        });
-      },
+        }),
     },
   });
 }

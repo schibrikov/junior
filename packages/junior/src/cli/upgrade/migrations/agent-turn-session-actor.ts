@@ -2,11 +2,7 @@ import type { RedisStateAdapter } from "@chat-adapter/state-redis";
 import { THREAD_STATE_TTL_MS, type StateAdapter } from "chat";
 import { isRecord, toOptionalString } from "@/chat/coerce";
 import { getChatConfig } from "@/chat/config";
-import type {
-  MigrationContext,
-  MigrationResult,
-  UpgradeMigration,
-} from "../types";
+import type { MigrationContext, MigrationResult } from "../types";
 
 const AGENT_TURN_SESSION_PREFIX = "junior:agent_turn_session";
 const AGENT_TURN_SESSION_INDEX_KEY = `${AGENT_TURN_SESSION_PREFIX}:index`;
@@ -151,7 +147,8 @@ async function migrateSessionRecord(args: {
   return "migrated";
 }
 
-async function migrateAgentTurnSessionActor(
+/** Rewrite retained turn-session requester fields to actor fields. */
+export async function migrateAgentTurnSessionActor(
   context: MigrationContext,
 ): Promise<MigrationResult> {
   const result: MigrationResult = {
@@ -229,8 +226,3 @@ async function migrateAgentTurnSessionActor(
 
   return result;
 }
-
-export const agentTurnSessionActorMigration: UpgradeMigration = {
-  name: "migrate-agent-turn-session-requester-to-actor",
-  run: migrateAgentTurnSessionActor,
-};

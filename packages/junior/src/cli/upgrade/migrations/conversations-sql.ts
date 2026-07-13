@@ -99,8 +99,3 @@ export async function migrateConversationsToSql(
     await closeTarget?.();
   }
 }
-
-export const sqlConversationMigration = {
-  name: "backfill-conversations-sql",
-  run: migrateConversationsToSql,
-};

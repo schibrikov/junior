@@ -15,11 +15,7 @@ import {
   type Lease,
   type Source,
 } from "@/chat/task-execution/state";
-import type {
-  MigrationContext,
-  MigrationResult,
-  UpgradeMigration,
-} from "../types";
+import type { MigrationContext, MigrationResult } from "../types";
 
 const CONVERSATION_PREFIX = "junior:conversation";
 const CONVERSATION_SCHEMA_VERSION = 1;
@@ -771,17 +767,11 @@ async function seedAwaitingContinuationConversationWork(
   }
 }
 
-async function migrateRedisConversationState(
+/** Move legacy Redis conversation work into the retained conversation model. */
+export async function migrateRedisConversationState(
   context: MigrationContext,
 ): Promise<MigrationResult> {
   const result = await migrateLegacyConversationWorkRedisState(context);
   await seedAwaitingContinuationConversationWork(context, result);
   return result;
 }
-
-export const redisConversationStateMigration: UpgradeMigration = {
-  // TODO(after 2026-07-01): remove after deployed installs have had a release
-  // window to move legacy conversation-work Redis state forward.
-  name: "migrate-redis-conversation-state",
-  run: migrateRedisConversationState,
-};

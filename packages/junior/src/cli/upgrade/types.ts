@@ -16,15 +16,10 @@ export interface MigrationContext {
   stateAdapter: StateAdapter;
 }
 
-export interface MigrationResult {
+export type MigrationResult = {
   existing: number;
   migrated: number;
   missing: number;
   scanned: number;
   skipped?: number;
-}
-
-export interface UpgradeMigration {
-  name: string;
-  run(context: MigrationContext): Promise<MigrationResult>;
-}
+};

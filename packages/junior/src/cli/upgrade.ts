@@ -4,20 +4,14 @@ import {
 } from "@/chat/state/adapter";
 import { createJiti } from "jiti";
 import { loadAppPluginSet } from "@/plugin-module";
-import { sqlConversationMigration } from "./upgrade/migrations/conversations-sql";
-import { coreSqlSchemaMigration } from "./upgrade/migrations/core-sql";
-import { sqlConversationHistoryMigration } from "./upgrade/migrations/conversations-history-sql";
-import { pluginStorageMigration } from "./upgrade/migrations/plugin-storage";
-import { sqlPluginMigration } from "./upgrade/migrations/plugin-sql";
-import { resolveUpgradePlugins } from "./upgrade/migrations/upgrade-plugins";
-import { redisConversationStateMigration } from "./upgrade/migrations/redis-conversation-state";
-import { agentTurnSessionActorMigration } from "./upgrade/migrations/agent-turn-session-actor";
+import { migrateCoreJournal } from "./upgrade/migrations/core-journal";
+import { migratePluginJournals } from "./upgrade/migrations/plugin-journal";
 import { conversationUsageRepairMigration } from "./upgrade/migrations/conversation-usage";
+import { resolveUpgradePlugins } from "./upgrade/migrations/upgrade-plugins";
 import type {
   MigrationContext,
   MigrationResult,
   UpgradeIo,
-  UpgradeMigration,
 } from "./upgrade/types";
 import { type JuniorPluginSet } from "@/plugins";
 
@@ -25,17 +19,6 @@ const DEFAULT_IO: UpgradeIo = {
   info: console.log,
 };
 const localPluginLoader = createJiti(import.meta.url, { moduleCache: false });
-
-const MIGRATIONS: UpgradeMigration[] = [
-  agentTurnSessionActorMigration,
-  redisConversationStateMigration,
-  coreSqlSchemaMigration,
-  sqlConversationMigration,
-  sqlConversationHistoryMigration,
-  conversationUsageRepairMigration,
-  sqlPluginMigration,
-  pluginStorageMigration,
-];
 
 function isMissingVirtualConfig(error: unknown): boolean {
   if (!(error instanceof Error)) {
@@ -90,14 +73,20 @@ export async function runUpgradeMigrations(
   const plugins = await resolveUpgradePlugins(context);
   const migrationContext = { ...context, ...plugins };
   const results: MigrationResult[] = [];
-  for (const migration of MIGRATIONS) {
-    migrationContext.io.info(`Running migration ${migration.name}...`);
-    const result = await migration.run(migrationContext);
+  const run = async (
+    name: string,
+    migrate: (context: MigrationContext) => Promise<MigrationResult>,
+  ): Promise<void> => {
+    migrationContext.io.info(`Running migration ${name}...`);
+    const result = await migrate(migrationContext);
     migrationContext.io.info(
-      `Finished migration ${migration.name}: ${formatMigrationResult(result)}`,
+      `Finished migration ${name}: ${formatMigrationResult(result)}`,
     );
     results.push(result);
-  }
+  };
+  await run("core-migrations", migrateCoreJournal);
+  await run("repair-conversation-usage", conversationUsageRepairMigration.run);
+  await run("plugin-migrations", migratePluginJournals);
   return results;
 }
 
