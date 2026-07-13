@@ -18,7 +18,7 @@ import { createSqlConversationMessageStore } from "@/chat/conversations/sql/mess
 import { migrateSchema } from "@/chat/conversations/sql/migrations";
 import { hydrateConversationMessages } from "@/chat/conversations/visible-messages";
 import { coerceThreadConversationState } from "@/chat/state/conversation";
-import { migrateConversationHistoryToSql } from "@/cli/upgrade/migrations/conversations-history-sql";
+import { migrateConversationHistoryToSql } from "../../../migrations/0008_conversation_history_to_sql";
 import type { LegacyAdvisorSessionReader } from "@/chat/conversations/legacy-advisor-session";
 import type { Conversation } from "@/chat/conversations/store";
 import type { PiMessage } from "@/chat/pi/messages";

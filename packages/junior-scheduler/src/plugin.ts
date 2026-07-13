@@ -13,7 +13,6 @@ import {
 import {
   createSchedulerOperationalSqlStore,
   createSchedulerSqlStore,
-  migrateSchedulerStateToSql,
   type SchedulerDb,
   type SchedulerOperationalStore,
   type SchedulerStore,
@@ -578,13 +577,6 @@ export function createSchedulerPlugin() {
           store: schedulerOperationalStore(ctx),
         });
       },
-    },
-    migrationTasks: {
-      "scheduler-state-to-sql-v1": async (ctx) =>
-        await migrateSchedulerStateToSql({
-          db: ctx.db as SchedulerDb,
-          state: ctx.state,
-        }),
     },
   });
 }
