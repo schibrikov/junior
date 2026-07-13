@@ -31,29 +31,16 @@ var __reExport = (target, mod, secondTarget) => (
 
 // migration:config
 function getChatConfig() {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) throw new Error("DATABASE_URL is required");
-  const configured = process.env.JUNIOR_DATABASE_DRIVER;
-  const url = new URL(databaseUrl);
-  const driver =
-    configured === "postgres" || configured === "neon"
-      ? configured
-      : url.hostname === "localhost" || url.hostname === "127.0.0.1"
-        ? "postgres"
-        : "neon";
   return {
-    bot: { modelContextWindowTokens: void 0 },
-    sql: { databaseUrl, driver },
-    state: {
-      keyPrefix: process.env.JUNIOR_STATE_KEY_PREFIX?.trim() || void 0,
-      adapter: process.env.REDIS_URL ? "redis" : "memory",
-      redisUrl: process.env.REDIS_URL,
-    },
+    bot: botConfig,
+    state: { keyPrefix: process.env.JUNIOR_STATE_KEY_PREFIX?.trim() || void 0 },
   };
 }
+var botConfig;
 var init_config = __esm({
   "migration:config"() {
     "use strict";
+    botConfig = { modelContextWindowTokens: void 0 };
   },
 });
 
@@ -449,7 +436,6 @@ var init_conversation_messages = __esm({
 });
 
 // packages/junior/src/db/schema.ts
-var juniorSqlSchema;
 var init_schema = __esm({
   "packages/junior/src/db/schema.ts"() {
     "use strict";
@@ -459,14 +445,6 @@ var init_schema = __esm({
     init_destinations();
     init_identities();
     init_users();
-    juniorSqlSchema = {
-      juniorAgentSteps,
-      juniorConversationMessages,
-      juniorConversations,
-      juniorDestinations,
-      juniorIdentities,
-      juniorUsers,
-    };
   },
 });
 
@@ -1654,256 +1632,13 @@ var init_search = __esm({
   },
 });
 
-// packages/junior/src/db/neon.ts
-import { AsyncLocalStorage } from "node:async_hooks";
-import { Pool } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-serverless";
-function createNeonJuniorSqlExecutor(args) {
-  return new NeonExecutor(
-    new Pool({
-      connectionString: args.connectionString,
-      max: 3,
-    }),
-  );
-}
-var NeonExecutor;
-var init_neon = __esm({
-  "packages/junior/src/db/neon.ts"() {
-    "use strict";
-    init_schema();
-    NeonExecutor = class {
-      constructor(pool) {
-        this.pool = pool;
-      }
-      pool;
-      transactionClient = new AsyncLocalStorage();
-      savepointId = 0;
-      db() {
-        return drizzle(this.queryClient(), {
-          schema: juniorSqlSchema,
-        });
-      }
-      async execute(statement, params = []) {
-        await this.queryClient().query(statement, [...params]);
-      }
-      async query(statement, params = []) {
-        const result = await this.queryClient().query(statement, [...params]);
-        return result.rows;
-      }
-      async transaction(callback) {
-        const existingClient = this.transactionClient.getStore();
-        if (existingClient) {
-          const savepoint = `junior_savepoint_${++this.savepointId}`;
-          await existingClient.query(`SAVEPOINT ${savepoint}`);
-          try {
-            const result = await callback();
-            await existingClient.query(`RELEASE SAVEPOINT ${savepoint}`);
-            return result;
-          } catch (error) {
-            await existingClient.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-            await existingClient.query(`RELEASE SAVEPOINT ${savepoint}`);
-            throw error;
-          }
-        }
-        const client = await this.pool.connect();
-        try {
-          await client.query("BEGIN");
-          const result = await this.transactionClient.run(client, callback);
-          await client.query("COMMIT");
-          return result;
-        } catch (error) {
-          await client.query("ROLLBACK");
-          throw error;
-        } finally {
-          client.release();
-        }
-      }
-      async withLock(lockName, callback) {
-        if (!lockName) {
-          throw new Error("SQL lock name is required");
-        }
-        const existingClient = this.transactionClient.getStore();
-        if (existingClient) {
-          await existingClient.query(
-            "SELECT pg_advisory_xact_lock(hashtext($1))",
-            [lockName],
-          );
-          return await callback();
-        }
-        const client = await this.pool.connect();
-        try {
-          await client.query("BEGIN");
-          return await this.transactionClient.run(client, async () => {
-            try {
-              await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-                lockName,
-              ]);
-              const result = await callback();
-              await client.query("COMMIT");
-              return result;
-            } catch (error) {
-              await client.query("ROLLBACK");
-              throw error;
-            }
-          });
-        } finally {
-          client.release();
-        }
-      }
-      async withMigrationLock(migrationTable, callback) {
-        const client = await this.pool.connect();
-        const lockName = `junior:migrate:${migrationTable}`;
-        try {
-          await client.query("SELECT pg_advisory_lock(hashtext($1))", [
-            lockName,
-          ]);
-          return await callback();
-        } finally {
-          client.release(true);
-        }
-      }
-      async close() {
-        await this.pool.end();
-      }
-      queryClient() {
-        return this.transactionClient.getStore() ?? this.pool;
-      }
-    };
-  },
-});
-
-// packages/junior/src/db/postgres.ts
-import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
-import pg from "pg";
-import { drizzle as drizzle2 } from "drizzle-orm/node-postgres";
-function createPostgresJuniorSqlExecutor(args) {
-  return new PostgresExecutor(
-    new Pool2({
-      application_name: args.applicationName,
-      connectionString: args.connectionString,
-      max: 3,
-    }),
-  );
-}
-var Pool2, PostgresExecutor;
-var init_postgres = __esm({
-  "packages/junior/src/db/postgres.ts"() {
-    "use strict";
-    init_schema();
-    ({ Pool: Pool2 } = pg);
-    PostgresExecutor = class {
-      constructor(pool) {
-        this.pool = pool;
-      }
-      pool;
-      transactionClient = new AsyncLocalStorage2();
-      savepointId = 0;
-      db() {
-        return drizzle2(this.queryClient(), {
-          schema: juniorSqlSchema,
-        });
-      }
-      async execute(statement, params = []) {
-        await this.queryClient().query(statement, [...params]);
-      }
-      async query(statement, params = []) {
-        const result = await this.queryClient().query(statement, [...params]);
-        return result.rows;
-      }
-      async transaction(callback) {
-        const existingClient = this.transactionClient.getStore();
-        if (existingClient) {
-          const savepoint = `junior_savepoint_${++this.savepointId}`;
-          await existingClient.query(`SAVEPOINT ${savepoint}`);
-          try {
-            const result = await callback();
-            await existingClient.query(`RELEASE SAVEPOINT ${savepoint}`);
-            return result;
-          } catch (error) {
-            await existingClient.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-            await existingClient.query(`RELEASE SAVEPOINT ${savepoint}`);
-            throw error;
-          }
-        }
-        const client = await this.pool.connect();
-        try {
-          await client.query("BEGIN");
-          const result = await this.transactionClient.run(client, callback);
-          await client.query("COMMIT");
-          return result;
-        } catch (error) {
-          await client.query("ROLLBACK");
-          throw error;
-        } finally {
-          client.release();
-        }
-      }
-      async withLock(lockName, callback) {
-        if (!lockName) {
-          throw new Error("SQL lock name is required");
-        }
-        const existingClient = this.transactionClient.getStore();
-        if (existingClient) {
-          await existingClient.query(
-            "SELECT pg_advisory_xact_lock(hashtext($1))",
-            [lockName],
-          );
-          return await callback();
-        }
-        const client = await this.pool.connect();
-        try {
-          await client.query("BEGIN");
-          return await this.transactionClient.run(client, async () => {
-            try {
-              await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-                lockName,
-              ]);
-              const result = await callback();
-              await client.query("COMMIT");
-              return result;
-            } catch (error) {
-              await client.query("ROLLBACK");
-              throw error;
-            }
-          });
-        } finally {
-          client.release();
-        }
-      }
-      async withMigrationLock(migrationTable, callback) {
-        const client = await this.pool.connect();
-        const lockName = `junior:migrate:${migrationTable}`;
-        try {
-          await client.query("SELECT pg_advisory_lock(hashtext($1))", [
-            lockName,
-          ]);
-          return await callback();
-        } finally {
-          client.release(true);
-        }
-      }
-      async close() {
-        await this.pool.end();
-      }
-      queryClient() {
-        return this.transactionClient.getStore() ?? this.pool;
-      }
-    };
-  },
-});
-
-// packages/junior/src/db/executor.ts
-function createJuniorSqlExecutor(args) {
-  if (args.driver === "postgres") {
-    return createPostgresJuniorSqlExecutor(args);
-  }
-  return createNeonJuniorSqlExecutor(args);
+// migration:executor
+function createJuniorSqlExecutor() {
+  throw new Error("Migration database adapter is required");
 }
 var init_executor = __esm({
-  "packages/junior/src/db/executor.ts"() {
+  "migration:executor"() {
     "use strict";
-    init_neon();
-    init_postgres();
   },
 });
 
@@ -2026,7 +1761,7 @@ var init_deployment = __esm({
 });
 
 // packages/junior/src/chat/logging.ts
-import { AsyncLocalStorage as AsyncLocalStorage3 } from "node:async_hooks";
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   ConfigError,
   configureSync,
@@ -2045,7 +1780,7 @@ var init_logging = __esm({
     init_sentry();
     init_sentry();
     init_deployment();
-    contextStorage = new AsyncLocalStorage3();
+    contextStorage = new AsyncLocalStorage();
     deploymentLogAttributes = getDeploymentTelemetryAttributes();
     CONSOLE_PRIORITY_KEYS = [
       "gen_ai.conversation.id",
@@ -2120,13 +1855,13 @@ var init_context = __esm({
 });
 
 // packages/junior/src/chat/conversation-privacy.ts
-import { AsyncLocalStorage as AsyncLocalStorage4 } from "node:async_hooks";
+import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 var conversationPrivacyStorage;
 var init_conversation_privacy = __esm({
   "packages/junior/src/chat/conversation-privacy.ts"() {
     "use strict";
     init_context();
-    conversationPrivacyStorage = new AsyncLocalStorage4();
+    conversationPrivacyStorage = new AsyncLocalStorage2();
   },
 });
 
@@ -2920,7 +2655,7 @@ var init_legacy_import = __esm({
   },
 });
 
-// packages/junior/src/cli/upgrade/migrations/conversations-history-sql.ts
+// ../../../../../../private/tmp/conversations-history-sql.ts
 init_config();
 init_legacy_import();
 init_messages2();
@@ -3744,7 +3479,7 @@ function createStateConversationStore(state) {
   };
 }
 
-// packages/junior/src/cli/upgrade/migrations/conversations-history-sql.ts
+// ../../../../../../private/tmp/conversations-history-sql.ts
 init_executor();
 var HISTORY_BACKFILL_LIMIT = 1e4;
 async function migrateConversationHistoryToSql(context, options = {}) {
@@ -3829,7 +3564,7 @@ var migration = {
   async up(context) {
     return await migrateConversationHistoryToSql(
       { stateAdapter: context.state, io: { info: context.log } },
-      { executor: context.sql },
+      { executor: context.database },
     );
   },
 };

@@ -121,7 +121,7 @@ const migration = {
         continue;
       }
       tasks.push(task);
-      const [stored] = await context.sql.query<{ id: string }>(
+      const [stored] = await context.database.query<{ id: string }>(
         "SELECT id FROM junior_scheduler_tasks WHERE id = $1 LIMIT 1",
         [id],
       );
@@ -130,7 +130,7 @@ const migration = {
         continue;
       }
       const destination = record(task.destination)!;
-      await context.sql.execute(
+      await context.database.execute(
         `INSERT INTO junior_scheduler_tasks
          (id, team_id, status, next_run_at_ms, run_now_at_ms, created_at_ms, record)
          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
@@ -171,7 +171,7 @@ const migration = {
     }
 
     for (const run of runs) {
-      const [stored] = await context.sql.query<{ id: string }>(
+      const [stored] = await context.database.query<{ id: string }>(
         "SELECT id FROM junior_scheduler_runs WHERE id = $1 LIMIT 1",
         [run.id],
       );
@@ -179,7 +179,7 @@ const migration = {
         existing += 1;
         continue;
       }
-      await context.sql.execute(
+      await context.database.execute(
         `INSERT INTO junior_scheduler_runs
          (id, task_id, status, scheduled_for_ms, record)
          VALUES ($1, $2, $3, $4, $5::jsonb)
