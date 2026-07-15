@@ -36,7 +36,9 @@ export class ProviderError extends Error {
   readonly fallbackEligible: boolean;
 
   constructor(message: string, details: ProviderErrorDetails, cause?: unknown) {
-    super(`AI provider error: ${message || "Unknown provider error"}`, { cause });
+    super(`AI provider error: ${message || "Unknown provider error"}`, {
+      cause,
+    });
     this.name = "ProviderError";
     this.kind = details.kind;
     this.status = details.status;
@@ -75,8 +77,14 @@ function extractField(message: string, field: string): string | undefined {
   return message.match(new RegExp(`"${field}"\\s*:\\s*"([^"]+)"`, "i"))?.[1];
 }
 
-function extractRetryAfterMs(error: unknown, message: string): number | undefined {
-  const headers = error instanceof Error ? (error as ErrorShape).response?.headers : undefined;
+function extractRetryAfterMs(
+  error: unknown,
+  message: string,
+): number | undefined {
+  const headers =
+    error instanceof Error
+      ? (error as ErrorShape).response?.headers
+      : undefined;
   const retryAfter =
     headers instanceof Headers
       ? headers.get("retry-after")
@@ -94,18 +102,52 @@ function extractRetryAfterMs(error: unknown, message: string): number | undefine
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
-function classifyProviderError(status: number | undefined, message: string): ProviderErrorKind {
-  if (/content.?policy|safety|moderation/i.test(message)) return "content_policy";
-  if (/insufficient.?quota|quota exceeded|usage limit|monthly usage limit|available balance|out of budget|billing/i.test(message)) return "quota";
-  if (status === 401 || /invalid.?api.?key|no api key|authentication|(?:invalid|missing|expired|revoked).{0,24}\bcredentials?\b|\bcredentials?\b.{0,24}(?:invalid|missing|expired|revoked)|\bno\b.{0,16}\bcredentials?\b/i.test(message)) return "auth";
-  if (status === 403 || /permission|forbidden|authorization/i.test(message)) return "permission";
-  if (status === 429 || /rate.?limit|too many requests/i.test(message)) return "rate_limit";
-  if (status === 503 || /overloaded|service.?unavailable|capacity/i.test(message)) return "capacity";
+function classifyProviderError(
+  status: number | undefined,
+  message: string,
+): ProviderErrorKind {
+  if (/content.?policy|safety|moderation/i.test(message))
+    return "content_policy";
+  if (
+    /insufficient.?quota|quota exceeded|usage limit|monthly usage limit|available balance|out of budget|billing/i.test(
+      message,
+    )
+  )
+    return "quota";
+  if (
+    status === 401 ||
+    /invalid.?api.?key|no api key|authentication|(?:invalid|missing|expired|revoked).{0,24}\bcredentials?\b|\bcredentials?\b.{0,24}(?:invalid|missing|expired|revoked)|\bno\b.{0,16}\bcredentials?\b/i.test(
+      message,
+    )
+  )
+    return "auth";
+  if (status === 403 || /permission|forbidden|authorization/i.test(message))
+    return "permission";
+  if (status === 429 || /rate.?limit|too many requests/i.test(message))
+    return "rate_limit";
+  if (/overloaded|at capacity|capacity exceeded/i.test(message))
+    return "capacity";
   if (/timed? out|timeout/i.test(message)) return "timeout";
-  if (/network.?error|connection|fetch failed|socket|stream ended|ended before|ECONNRESET/i.test(message)) return "network";
+  if (
+    /network.?error|connection|fetch failed|socket|stream ended|ended before|ECONNRESET/i.test(
+      message,
+    )
+  )
+    return "network";
   if (status !== undefined && status >= 500) return "server";
+  if (
+    /service.?unavailable|internal server error|upstream (?:request )?failed|unexpected error occurred/i.test(
+      message,
+    )
+  )
+    return "server";
   if (status !== undefined && status >= 400) return "invalid_request";
-  if (/context.?length|context.?window|validation|bad request|unsupported model|invalid model|unknown (?:ai gateway )?model|mismatched api/i.test(message)) return "invalid_request";
+  if (
+    /context.?length|context.?window|validation|bad request|unsupported model|invalid model|unknown (?:ai gateway )?model|mismatched api/i.test(
+      message,
+    )
+  )
+    return "invalid_request";
   return "unknown";
 }
 
@@ -127,9 +169,13 @@ export function createProviderError(
       modelId: context.modelId ?? extractField(message, "originalModelId"),
       retryable:
         Boolean(message) &&
-        ["rate_limit", "capacity", "timeout", "network", "server"].includes(kind),
+        ["rate_limit", "capacity", "timeout", "network", "server"].includes(
+          kind,
+        ),
       retryAfterMs: extractRetryAfterMs(error, message),
-      fallbackEligible: ["capacity", "timeout", "network", "server"].includes(kind),
+      fallbackEligible: ["capacity", "timeout", "network", "server"].includes(
+        kind,
+      ),
     },
     error,
   );
@@ -180,12 +226,16 @@ export function getProviderErrorUserMessage(error: ProviderError): string {
 }
 
 /** Return safe structured fields for terminal failure telemetry. */
-export function getProviderErrorAttributes(error: ProviderError): Record<string, unknown> {
+export function getProviderErrorAttributes(
+  error: ProviderError,
+): Record<string, unknown> {
   return {
     "app.ai.provider_error.kind": error.kind,
     "app.ai.provider_error.retryable": error.retryable,
     "app.ai.provider_error.fallback_eligible": error.fallbackEligible,
-    ...(error.status !== undefined ? { "app.ai.provider_error.status": error.status } : {}),
+    ...(error.status !== undefined
+      ? { "app.ai.provider_error.status": error.status }
+      : {}),
     ...(error.retryAfterMs !== undefined
       ? { "app.ai.provider_error.retry_after_ms": error.retryAfterMs }
       : {}),

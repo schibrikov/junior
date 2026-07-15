@@ -71,7 +71,7 @@ describe("provider retry helpers", () => {
 
     const providerError = createProviderError(XAI_SERVICE_UNAVAILABLE);
     expect(providerError).toMatchObject({
-      kind: "capacity",
+      kind: "server",
       status: 503,
       provider: "xai",
       modelId: "xai/grok-4.5",
@@ -89,7 +89,7 @@ describe("provider retry helpers", () => {
     ).toEqual({ delayMs: 2_000, messages: [user] });
   });
 
-  it("normalizes rate-limit hints", () => {
+  it("normalizes rate-limit hints and honors them when planning retries", () => {
     const error = Object.assign(new Error("429 too many requests"), {
       status: 429,
       response: { headers: { "retry-after": "30" } },
@@ -102,6 +102,35 @@ describe("provider retry helpers", () => {
       retryAfterMs: 30_000,
       fallbackEligible: false,
     });
+
+    const user = {
+      role: "user",
+      content: [{ type: "text", text: "help" }],
+    } as PiMessage;
+    const failedAssistant = assistantError(
+      '429 too many requests {"retry-after":"30"}',
+    );
+    expect(
+      nextProviderRetry({
+        attempt: 0,
+        messages: [user, failedAssistant],
+        failure: failedAssistant,
+      }),
+    ).toEqual({ delayMs: 30_000, messages: [user] });
+  });
+
+  it("retries common unstructured server failures", () => {
+    for (const message of [
+      "Internal Server Error",
+      "upstream request failed",
+      "An unexpected error occurred",
+    ]) {
+      expect(createProviderError(message)).toMatchObject({
+        kind: "server",
+        retryable: true,
+        fallbackEligible: true,
+      });
+    }
   });
 
   it("does not retry explicit credential failures", () => {
@@ -145,8 +174,12 @@ describe("provider retry helpers", () => {
     ]) {
       expect(isRetryableProviderMessage(message)).toBe(false);
     }
-    expect(retry({ failure: assistantError("400 bad request") })).toBeUndefined();
+    expect(
+      retry({ failure: assistantError("400 bad request") }),
+    ).toBeUndefined();
     expect(retry({ attempt: 3 })).toBeUndefined();
-    expect(retry({ messages: [failedAssistant], failure: undefined })).toBeUndefined();
+    expect(
+      retry({ messages: [failedAssistant], failure: undefined }),
+    ).toBeUndefined();
   });
 });

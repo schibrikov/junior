@@ -59,17 +59,17 @@ describeEval("Lifecycle and Resilience", slackEvals, (it) => {
     expect(visibleThreadReplies(result.session)).toHaveLength(1);
   });
 
-  it("when xAI remains at capacity, explain the temporary outage without leaking provider details", async ({
+  it("when xAI returns a generic 503, explain the temporary outage without leaking provider details", async ({
     run,
   }) => {
-    const productionCapacityError =
+    const productionServiceUnavailableError =
       '503 {"type":"error","error":{"type":"service_unavailable_error","message":"Service temporarily unavailable"},"providerMetadata":{"gateway":{"originalModelId":"xai/grok-4.5","resolvedProvider":"xai","fallbacksAvailable":[],"modelAttemptCount":1,"totalProviderAttemptCount":1}}}';
     const result = await run({
       overrides: {
         reply_results: [
           {
             assistant_message_count: 0,
-            error_message: productionCapacityError,
+            error_message: productionServiceUnavailableError,
             outcome: "provider_error",
             stop_reason: "error",
             text: "",
@@ -79,7 +79,7 @@ describeEval("Lifecycle and Resilience", slackEvals, (it) => {
       initialEvents: [mention("Create a Linear ticket for this incident")],
       criteria: rubric({
         pass: [
-          "The reply says the model is temporarily unavailable or at capacity and asks the user to try again shortly.",
+          "The reply neutrally explains that the model provider had a temporary problem and asks the user to try again.",
           "The reply includes a reference event ID for support.",
         ],
         fail: [
@@ -92,7 +92,8 @@ describeEval("Lifecycle and Resilience", slackEvals, (it) => {
     const replies = visibleThreadReplies(result.session);
     expect(replies).toHaveLength(1);
     const text = textContent(replies[0]?.content);
-    expect(text).toContain("still at capacity");
+    expect(text).toContain("temporary connection problem");
+    expect(text).not.toContain("capacity");
     expect(text).toMatch(/event_id=[a-f0-9]+/);
     expect(text).not.toContain("xai");
     expect(text).not.toContain("service_unavailable_error");
