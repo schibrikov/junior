@@ -59,6 +59,46 @@ describeEval("Lifecycle and Resilience", slackEvals, (it) => {
     expect(visibleThreadReplies(result.session)).toHaveLength(1);
   });
 
+  it("when xAI remains at capacity, explain the temporary outage without leaking provider details", async ({
+    run,
+  }) => {
+    const productionCapacityError =
+      '503 {"type":"error","error":{"type":"service_unavailable_error","message":"Service temporarily unavailable"},"providerMetadata":{"gateway":{"originalModelId":"xai/grok-4.5","resolvedProvider":"xai","fallbacksAvailable":[],"modelAttemptCount":1,"totalProviderAttemptCount":1}}}';
+    const result = await run({
+      overrides: {
+        reply_results: [
+          {
+            assistant_message_count: 0,
+            error_message: productionCapacityError,
+            outcome: "provider_error",
+            stop_reason: "error",
+            text: "",
+          },
+        ],
+      },
+      initialEvents: [mention("Create a Linear ticket for this incident")],
+      criteria: rubric({
+        pass: [
+          "The reply says the model is temporarily unavailable or at capacity and asks the user to try again shortly.",
+          "The reply includes a reference event ID for support.",
+        ],
+        fail: [
+          "Do not expose xAI, Grok, gateway metadata, raw JSON, HTTP status codes, or provider exception text.",
+          "Do not describe the failure as an unexplained internal error.",
+        ],
+      }),
+    });
+
+    const replies = visibleThreadReplies(result.session);
+    expect(replies).toHaveLength(1);
+    const text = textContent(replies[0]?.content);
+    expect(text).toContain("still at capacity");
+    expect(text).toMatch(/event_id=[a-f0-9]+/);
+    expect(text).not.toContain("xai");
+    expect(text).not.toContain("service_unavailable_error");
+    expect(text).not.toContain("503");
+  });
+
   it("when a short reply is interrupted by the provider, keep the partial answer in one marked post", async ({
     run,
   }) => {

@@ -52,6 +52,7 @@ import { appendAndEnqueueInboundMessage } from "@/chat/task-execution/store";
 import { executeAgentRun } from "@/chat/agent";
 import { completedAgentRun } from "@/chat/runtime/agent-run-outcome";
 import type { AgentRunner } from "@/chat/runtime/agent-runner";
+import { createProviderError } from "@/chat/services/provider-error";
 import { addAgentTurnUsage, type AgentTurnUsage } from "@/chat/usage";
 import { resumeAwaitingSlackContinuation } from "@/chat/runtime/agent-continue-runner";
 import { scheduleAgentContinue } from "@/chat/services/agent-continue";
@@ -1926,6 +1927,15 @@ function buildRuntimeServices(
                 outcome: replyResult.outcome ?? "success",
                 ...(replyResult.stop_reason
                   ? { stopReason: replyResult.stop_reason }
+                  : {}),
+                ...(replyResult.outcome === "provider_error" &&
+                replyResult.error_message
+                  ? {
+                      providerError: createProviderError(
+                        replyResult.error_message,
+                        { modelId: "eval-reply-result" },
+                      ),
+                    }
                   : {}),
                 toolCalls: replyResult.tool_calls ?? [],
                 toolErrorCount: replyResult.tool_error_count ?? 0,
