@@ -62,11 +62,12 @@ describe("finalizeFailedTurnReply", () => {
       context: {},
     });
 
-    expect(finalized.text).toContain("still at capacity");
+    expect(finalized.text).toContain("temporary connection problem");
+    expect(finalized.text).not.toContain("capacity");
     expect(finalized.text).toContain("event_id=evt_503");
     expect(finalized.text).not.toContain("Service temporarily unavailable");
     expect(logException.mock.calls[0]?.[3]).toMatchObject({
-      "app.ai.provider_error.kind": "capacity",
+      "app.ai.provider_error.kind": "server",
       "app.ai.provider_error.status": 503,
       "app.ai.provider_error.retryable": true,
     });
