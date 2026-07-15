@@ -140,7 +140,8 @@ vi.mock("@earendil-works/pi-agent-core", () => {
           role: "assistant",
           content: [{ type: "text", text: "provider error" }],
           stopReason: "error",
-          errorMessage: "Provider returned error: 503 service unavailable",
+          errorMessage:
+            "Provider returned error: 503 service unavailable: capacity exceeded",
         });
         promptSettled.value = true;
         return {};
