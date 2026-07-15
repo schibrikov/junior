@@ -125,7 +125,6 @@ describe("provider retry helpers", () => {
     for (const message of [
       "Internal Server Error",
       "Error: 502 Bad Gateway",
-      "Gateway Timeout",
       "upstream request failed",
       "An unexpected error occurred",
     ]) {
@@ -135,6 +134,11 @@ describe("provider retry helpers", () => {
         fallbackEligible: true,
       });
     }
+    expect(createProviderError("Gateway Timeout")).toMatchObject({
+      kind: "timeout",
+      retryable: true,
+      fallbackEligible: true,
+    });
   });
 
   it("keeps the gateway provider identity separate from the resolved provider", () => {
