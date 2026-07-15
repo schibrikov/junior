@@ -2,6 +2,10 @@ import type { LogContext } from "@/chat/logging";
 import { buildTurnFailureResponse } from "@/chat/logging";
 import { getInterruptionMarker } from "@/chat/interruption-marker";
 import type { AgentRunResult } from "@/chat/services/turn-result";
+import {
+  getProviderErrorAttributes,
+  ProviderError,
+} from "@/chat/services/provider-error";
 
 type LogException = (
   error: unknown,
@@ -57,7 +61,10 @@ function getFailureCapture(reply: AgentRunResult): {
           reply.diagnostics.errorMessage ??
             "Provider error without explicit message",
         ),
-      attributes: {},
+      attributes:
+        reply.diagnostics.providerError instanceof ProviderError
+          ? getProviderErrorAttributes(reply.diagnostics.providerError)
+          : {},
       body: "Agent turn failed with provider error",
     };
   }
@@ -137,11 +144,19 @@ export function finalizeFailedTurnReply(args: {
       ? args.reply.text.trim()
       : "";
 
+  const providerUserMessage =
+    args.reply.diagnostics.providerError instanceof ProviderError
+      ? args.reply.diagnostics.providerError.userMessage
+      : "";
+  const failureText = providerUserMessage
+    ? `${providerUserMessage} Reference: \`event_id=${eventId}\`.`
+    : buildTurnFailureResponse(eventId);
+
   return {
     ...args.reply,
     text: providerPartialText
       ? `${providerPartialText}${getInterruptionMarker()}`
-      : buildTurnFailureResponse(eventId),
+      : failureText,
     deliveryMode: "thread",
     deliveryPlan: {
       mode: "thread",

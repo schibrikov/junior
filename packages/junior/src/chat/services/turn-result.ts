@@ -7,6 +7,7 @@ import {
 } from "@/chat/no-reply";
 import type { PiMessage } from "@/chat/pi/messages";
 import type { TurnReasoningSelection } from "@/chat/services/turn-reasoning-level";
+import { createProviderError } from "@/chat/services/provider-error";
 import type { AgentTurnUsage } from "@/chat/usage";
 import type { ReplyDeliveryPlan } from "@/chat/services/reply-delivery-plan";
 import type { ThreadArtifactsState } from "@/chat/state/artifacts";
@@ -387,7 +388,10 @@ export function buildTurnResult(input: TurnResultInput): AgentRunResult {
     usage,
     stopReason,
     errorMessage,
-    providerError: undefined,
+    providerError:
+      resolvedOutcome === "provider_error" && errorMessage
+        ? createProviderError(errorMessage, { modelId })
+        : undefined,
   };
 
   return {

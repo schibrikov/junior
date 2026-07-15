@@ -5,6 +5,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import type { PiMessage } from "@/chat/pi/messages";
+import { ProviderError } from "@/chat/services/provider-error";
 import {
   nextProviderRetry,
   createProviderError,
@@ -30,6 +31,13 @@ describe("provider retry helpers", () => {
     expect(error.message).toBe(
       "AI provider error: Anthropic stream ended before message_stop",
     );
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(error).toMatchObject({
+      code: "provider_error",
+      kind: "network",
+      retryable: true,
+      fallbackEligible: true,
+    });
     expect(isProviderRetryError(error)).toBe(true);
     expect(isProviderRetryError(createProviderError("invalid_api_key"))).toBe(
       false,
@@ -63,9 +71,16 @@ describe("provider retry helpers", () => {
     } as PiMessage;
     const failedAssistant = assistantError(XAI_SERVICE_UNAVAILABLE);
 
-    expect(
-      isProviderRetryError(createProviderError(XAI_SERVICE_UNAVAILABLE)),
-    ).toBe(true);
+    const providerError = createProviderError(XAI_SERVICE_UNAVAILABLE);
+    expect(providerError).toMatchObject({
+      kind: "capacity",
+      status: 503,
+      provider: "xai",
+      modelId: "xai/grok-4.5",
+      retryable: true,
+      fallbackEligible: true,
+    });
+    expect(isProviderRetryError(providerError)).toBe(true);
 
     expect(
       nextProviderRetry({
@@ -74,6 +89,21 @@ describe("provider retry helpers", () => {
         retryableFailure: isRetryableAssistantError(failedAssistant),
       }),
     ).toEqual({ delayMs: 2_000, messages: [user] });
+  });
+
+  it("normalizes rate-limit hints", () => {
+    const error = Object.assign(new Error("429 too many requests"), {
+      status: 429,
+      response: { headers: { "retry-after": "30" } },
+    });
+
+    expect(createProviderError(error)).toMatchObject({
+      kind: "rate_limit",
+      status: 429,
+      retryable: true,
+      retryAfterMs: 30_000,
+      fallbackEligible: false,
+    });
   });
 
   it("does not retry explicit credential failures", () => {
