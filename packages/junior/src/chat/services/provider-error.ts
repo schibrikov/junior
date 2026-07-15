@@ -13,7 +13,6 @@ export type ProviderErrorKind =
 
 interface ProviderErrorContext {
   modelId?: string;
-  provider?: string;
 }
 
 interface ProviderErrorDetails extends ProviderErrorContext {
@@ -29,7 +28,6 @@ export class ProviderError extends Error {
   readonly code = "provider_error";
   readonly kind: ProviderErrorKind;
   readonly status?: number;
-  readonly provider?: string;
   readonly modelId?: string;
   readonly retryable: boolean;
   readonly retryAfterMs?: number;
@@ -42,7 +40,6 @@ export class ProviderError extends Error {
     this.name = "ProviderError";
     this.kind = details.kind;
     this.status = details.status;
-    this.provider = details.provider;
     this.modelId = details.modelId;
     this.retryable = details.retryable;
     this.retryAfterMs = details.retryAfterMs;
@@ -165,7 +162,6 @@ export function createProviderError(
     {
       kind,
       status,
-      provider: context.provider ?? extractField(message, "resolvedProvider"),
       modelId: context.modelId ?? extractField(message, "originalModelId"),
       retryable:
         Boolean(message) &&
@@ -238,9 +234,6 @@ export function getProviderErrorAttributes(
       : {}),
     ...(error.retryAfterMs !== undefined
       ? { "app.ai.provider_error.retry_after_ms": error.retryAfterMs }
-      : {}),
-    ...(error.provider
-      ? { "app.ai.provider_error.resolved_provider": error.provider }
       : {}),
     ...(error.modelId ? { "gen_ai.request.model": error.modelId } : {}),
   };

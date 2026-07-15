@@ -48,7 +48,7 @@ describe("finalizeFailedTurnReply", () => {
     const logException = vi.fn().mockReturnValue("evt_503");
     const providerError = createProviderError(
       '503 {"error":{"message":"Service temporarily unavailable"}}',
-      { modelId: "xai/grok-4.5", provider: "xai" },
+      { modelId: "xai/grok-4.5" },
     );
 
     const finalized = finalizeFailedTurnReply({

@@ -4,7 +4,6 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import type { PiMessage } from "@/chat/pi/messages";
 import {
   createProviderError,
-  getProviderErrorAttributes,
   getProviderErrorUserMessage,
   isProviderRetryError,
   isRetryableProviderMessage,
@@ -75,7 +74,6 @@ describe("provider retry helpers", () => {
     expect(providerError).toMatchObject({
       kind: "server",
       status: 503,
-      provider: "xai",
       modelId: "xai/grok-4.5",
       retryable: true,
       fallbackEligible: true,
@@ -139,18 +137,6 @@ describe("provider retry helpers", () => {
       retryable: true,
       fallbackEligible: true,
     });
-  });
-
-  it("keeps the gateway provider identity separate from the resolved provider", () => {
-    const attributes = getProviderErrorAttributes(
-      createProviderError(XAI_SERVICE_UNAVAILABLE),
-    );
-
-    expect(attributes).toMatchObject({
-      "app.ai.provider_error.resolved_provider": "xai",
-      "gen_ai.request.model": "xai/grok-4.5",
-    });
-    expect(attributes).not.toHaveProperty("gen_ai.provider.name");
   });
 
   it("does not claim a retry happened in terminal capacity copy", () => {
