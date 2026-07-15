@@ -4,6 +4,7 @@ import { getInterruptionMarker } from "@/chat/interruption-marker";
 import type { AgentRunResult } from "@/chat/services/turn-result";
 import {
   getProviderErrorAttributes,
+  getProviderErrorUserMessage,
   ProviderError,
 } from "@/chat/services/provider-error";
 
@@ -146,7 +147,7 @@ export function finalizeFailedTurnReply(args: {
 
   const providerUserMessage =
     args.reply.diagnostics.providerError instanceof ProviderError
-      ? args.reply.diagnostics.providerError.userMessage
+      ? getProviderErrorUserMessage(args.reply.diagnostics.providerError)
       : "";
   const failureText = providerUserMessage
     ? `${providerUserMessage} Reference: \`event_id=${eventId}\`.`

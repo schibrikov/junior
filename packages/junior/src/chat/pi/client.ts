@@ -44,7 +44,7 @@ import {
 import {
   createProviderError,
   isProviderRetryError,
-} from "@/chat/services/provider-retry";
+} from "@/chat/services/provider-error";
 import { hasCompactedConversationContext } from "@/chat/services/context-compaction-marker";
 
 const GATEWAY_PROVIDER = "vercel-ai-gateway" as const;

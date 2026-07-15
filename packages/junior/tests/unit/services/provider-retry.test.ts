@@ -1,16 +1,14 @@
 import { describe, expect, it } from "vitest";
-import {
-  isRetryableAssistantError,
-  type AssistantMessage,
-} from "@earendil-works/pi-ai";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import type { PiMessage } from "@/chat/pi/messages";
-import { ProviderError } from "@/chat/services/provider-error";
 import {
-  nextProviderRetry,
   createProviderError,
   isProviderRetryError,
-} from "@/chat/services/provider-retry";
+  isRetryableProviderMessage,
+  ProviderError,
+} from "@/chat/services/provider-error";
+import { nextProviderRetry } from "@/chat/services/provider-retry";
 
 function assistantError(errorMessage: string | undefined): AssistantMessage {
   return fauxAssistantMessage([], {
@@ -59,7 +57,7 @@ describe("provider retry helpers", () => {
       nextProviderRetry({
         attempt: 0,
         messages: [user, failedAssistant],
-        retryableFailure: isRetryableAssistantError(failedAssistant),
+        failure: failedAssistant,
       }),
     ).toEqual({ delayMs: 2_000, messages: [user] });
   });
@@ -86,7 +84,7 @@ describe("provider retry helpers", () => {
       nextProviderRetry({
         attempt: 0,
         messages: [user, failedAssistant],
-        retryableFailure: isRetryableAssistantError(failedAssistant),
+        failure: failedAssistant,
       }),
     ).toEqual({ delayMs: 2_000, messages: [user] });
   });
@@ -127,13 +125,13 @@ describe("provider retry helpers", () => {
       overrides: {
         attempt?: number;
         messages?: PiMessage[];
-        retryableFailure?: boolean;
+        failure?: AssistantMessage;
       } = {},
     ) =>
       nextProviderRetry({
         attempt: 0,
         messages: [user, failedAssistant],
-        retryableFailure: true,
+        failure: failedAssistant,
         ...overrides,
       });
 
@@ -145,10 +143,10 @@ describe("provider retry helpers", () => {
         '429 {"error":{"message":"Quota exceeded","type":"insufficient_quota"}}',
       ),
     ]) {
-      expect(isRetryableAssistantError(message)).toBe(false);
+      expect(isRetryableProviderMessage(message)).toBe(false);
     }
-    expect(retry({ retryableFailure: false })).toBeUndefined();
+    expect(retry({ failure: assistantError("400 bad request") })).toBeUndefined();
     expect(retry({ attempt: 3 })).toBeUndefined();
-    expect(retry({ messages: [failedAssistant] })).toBeUndefined();
+    expect(retry({ messages: [failedAssistant], failure: undefined })).toBeUndefined();
   });
 });

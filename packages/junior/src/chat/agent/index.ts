@@ -9,7 +9,6 @@
  * stay outside this module.
  */
 import { Agent, type AgentLoopTurnUpdate } from "@earendil-works/pi-agent-core";
-import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import type { FileUpload } from "chat";
 import { botConfig } from "@/chat/config";
 import {
@@ -64,10 +63,8 @@ import { shouldEmitDevAgentTrace } from "@/chat/runtime/dev-agent-trace";
 import { isTurnInputCommitLostError } from "@/chat/runtime/turn";
 import type { AgentRunOutcome } from "@/chat/runtime/agent-run-outcome";
 import { buildTurnResult } from "@/chat/services/turn-result";
-import {
-  isProviderRetryError,
-  nextProviderRetry,
-} from "@/chat/services/provider-retry";
+import { nextProviderRetry } from "@/chat/services/provider-retry";
+import { isProviderRetryError } from "@/chat/services/provider-error";
 import {
   configuredTurnReasoningLevel,
   selectTurnReasoningLevel,
@@ -1022,10 +1019,8 @@ async function executeAgentRunInPrivacyContext(
 
             const providerRetry = nextProviderRetry({
               attempt,
+              failure: lastAssistant,
               messages: agent!.state.messages,
-              retryableFailure:
-                lastAssistant !== undefined &&
-                isRetryableAssistantError(lastAssistant),
             });
             if (!providerRetry) {
               break;

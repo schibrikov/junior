@@ -1,5 +1,3 @@
-const MAX_PROVIDER_RESPONSE_CHARS = 4_000;
-
 export type ProviderErrorKind =
   | "auth"
   | "permission"
@@ -13,20 +11,17 @@ export type ProviderErrorKind =
   | "content_policy"
   | "unknown";
 
-export interface ProviderErrorContext {
+interface ProviderErrorContext {
   modelId?: string;
   provider?: string;
 }
 
-export interface ProviderErrorDetails {
+interface ProviderErrorDetails extends ProviderErrorContext {
   kind: ProviderErrorKind;
   status?: number;
-  provider?: string;
-  modelId?: string;
   retryable: boolean;
   retryAfterMs?: number;
   fallbackEligible: boolean;
-  providerResponse?: string;
 }
 
 /** Structured failure produced at an AI provider boundary. */
@@ -39,13 +34,9 @@ export class ProviderError extends Error {
   readonly retryable: boolean;
   readonly retryAfterMs?: number;
   readonly fallbackEligible: boolean;
-  readonly providerResponse?: string;
-  readonly userMessage: string;
 
   constructor(message: string, details: ProviderErrorDetails, cause?: unknown) {
-    super(`AI provider error: ${message || "Unknown provider error"}`, {
-      cause,
-    });
+    super(`AI provider error: ${message || "Unknown provider error"}`, { cause });
     this.name = "ProviderError";
     this.kind = details.kind;
     this.status = details.status;
@@ -54,8 +45,6 @@ export class ProviderError extends Error {
     this.retryable = details.retryable;
     this.retryAfterMs = details.retryAfterMs;
     this.fallbackEligible = details.fallbackEligible;
-    this.providerResponse = details.providerResponse;
-    this.userMessage = getProviderErrorUserMessage(this);
   }
 }
 
@@ -83,22 +72,21 @@ function extractStatus(error: unknown, message: string): number | undefined {
 }
 
 function extractField(message: string, field: string): string | undefined {
-  const match = message.match(new RegExp(`"${field}"\\s*:\\s*"([^"]+)"`, "i"));
-  return match?.[1];
+  return message.match(new RegExp(`"${field}"\\s*:\\s*"([^"]+)"`, "i"))?.[1];
 }
 
 function extractRetryAfterMs(error: unknown, message: string): number | undefined {
-  const responseHeaders =
-    error instanceof Error ? (error as ErrorShape).response?.headers : undefined;
+  const headers = error instanceof Error ? (error as ErrorShape).response?.headers : undefined;
   const retryAfter =
-    responseHeaders instanceof Headers
-      ? responseHeaders.get("retry-after")
-      : responseHeaders && typeof responseHeaders === "object"
-        ? (responseHeaders as Record<string, unknown>)["retry-after"]
+    headers instanceof Headers
+      ? headers.get("retry-after")
+      : headers && typeof headers === "object"
+        ? (headers as Record<string, unknown>)["retry-after"]
         : undefined;
-  const raw = typeof retryAfter === "string" || typeof retryAfter === "number"
-    ? String(retryAfter)
-    : message.match(/"retry-after"\s*:\s*"?([^",}]+)"?/i)?.[1];
+  const raw =
+    typeof retryAfter === "string" || typeof retryAfter === "number"
+      ? String(retryAfter)
+      : message.match(/"retry-after"\s*:\s*"?([^",}]+)"?/i)?.[1];
   if (!raw) return undefined;
   const seconds = Number(raw);
   if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1_000;
@@ -106,13 +94,10 @@ function extractRetryAfterMs(error: unknown, message: string): number | undefine
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
-function classifyProviderError(
-  status: number | undefined,
-  message: string,
-): ProviderErrorKind {
+function classifyProviderError(status: number | undefined, message: string): ProviderErrorKind {
   if (/content.?policy|safety|moderation/i.test(message)) return "content_policy";
   if (/insufficient.?quota|quota exceeded|usage limit|monthly usage limit|available balance|out of budget|billing/i.test(message)) return "quota";
-  if (status === 401 || /invalid.?api.?key|no api key|authentication|missing credentials?|expired credentials?|revoked credentials?/i.test(message)) return "auth";
+  if (status === 401 || /invalid.?api.?key|no api key|authentication|(?:invalid|missing|expired|revoked).{0,24}\bcredentials?\b|\bcredentials?\b.{0,24}(?:invalid|missing|expired|revoked)|\bno\b.{0,16}\bcredentials?\b/i.test(message)) return "auth";
   if (status === 403 || /permission|forbidden|authorization/i.test(message)) return "permission";
   if (status === 429 || /rate.?limit|too many requests/i.test(message)) return "rate_limit";
   if (status === 503 || /overloaded|service.?unavailable|capacity/i.test(message)) return "capacity";
@@ -130,37 +115,40 @@ export function createProviderError(
   context: ProviderErrorContext = {},
 ): ProviderError {
   if (error instanceof ProviderError) return error;
-
   const message = providerMessage(error);
   const status = extractStatus(error, message);
   const kind = classifyProviderError(status, message);
-  const retryable = [
-    "rate_limit",
-    "capacity",
-    "timeout",
-    "network",
-    "server",
-    "unknown",
-  ].includes(kind);
-  const fallbackEligible = ["capacity", "timeout", "network", "server"].includes(kind);
-  const provider = context.provider ?? extractField(message, "resolvedProvider");
-  const modelId = context.modelId ?? extractField(message, "originalModelId");
-
   return new ProviderError(
     message,
     {
       kind,
       status,
-      provider,
-      modelId,
-      retryable: Boolean(message) && retryable,
+      provider: context.provider ?? extractField(message, "resolvedProvider"),
+      modelId: context.modelId ?? extractField(message, "originalModelId"),
+      retryable:
+        Boolean(message) &&
+        ["rate_limit", "capacity", "timeout", "network", "server"].includes(kind),
       retryAfterMs: extractRetryAfterMs(error, message),
-      fallbackEligible,
-      providerResponse: message
-        ? message.slice(0, MAX_PROVIDER_RESPONSE_CHARS)
-        : undefined,
+      fallbackEligible: ["capacity", "timeout", "network", "server"].includes(kind),
     },
     error,
+  );
+}
+
+/** Return whether a provider-boundary error should be retried. */
+export function isProviderRetryError(error: unknown): error is ProviderError {
+  return error instanceof ProviderError && error.retryable;
+}
+
+/** Classify a terminal Pi assistant error through the provider error contract. */
+export function isRetryableProviderMessage(message: {
+  stopReason?: string;
+  errorMessage?: string;
+}): boolean {
+  return (
+    message.stopReason === "error" &&
+    Boolean(message.errorMessage) &&
+    createProviderError(message.errorMessage).retryable
   );
 }
 
@@ -170,11 +158,11 @@ export function getProviderErrorUserMessage(error: ProviderError): string {
     case "capacity":
       return "The selected model is temporarily unavailable. I retried it, but it is still at capacity. Please try again shortly.";
     case "rate_limit": {
-      const retrySeconds = error.retryAfterMs
+      const seconds = error.retryAfterMs
         ? Math.max(1, Math.ceil(error.retryAfterMs / 1_000))
         : undefined;
-      return retrySeconds
-        ? `The model is rate-limited. Please try again in about ${retrySeconds} seconds.`
+      return seconds
+        ? `The model is rate-limited. Please try again in about ${seconds} seconds.`
         : "The model is rate-limited. Please try again shortly.";
     }
     case "timeout":
@@ -192,24 +180,16 @@ export function getProviderErrorUserMessage(error: ProviderError): string {
 }
 
 /** Return safe structured fields for terminal failure telemetry. */
-export function getProviderErrorAttributes(
-  error: ProviderError,
-): Record<string, unknown> {
+export function getProviderErrorAttributes(error: ProviderError): Record<string, unknown> {
   return {
     "app.ai.provider_error.kind": error.kind,
     "app.ai.provider_error.retryable": error.retryable,
     "app.ai.provider_error.fallback_eligible": error.fallbackEligible,
-    ...(error.status !== undefined
-      ? { "app.ai.provider_error.status": error.status }
-      : {}),
+    ...(error.status !== undefined ? { "app.ai.provider_error.status": error.status } : {}),
     ...(error.retryAfterMs !== undefined
       ? { "app.ai.provider_error.retry_after_ms": error.retryAfterMs }
       : {}),
-    ...(error.provider
-      ? { "gen_ai.provider.name": error.provider }
-      : {}),
-    ...(error.modelId
-      ? { "gen_ai.request.model": error.modelId }
-      : {}),
+    ...(error.provider ? { "gen_ai.provider.name": error.provider } : {}),
+    ...(error.modelId ? { "gen_ai.request.model": error.modelId } : {}),
   };
 }
