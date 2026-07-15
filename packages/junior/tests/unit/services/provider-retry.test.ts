@@ -90,9 +90,9 @@ describe("provider retry helpers", () => {
   });
 
   it("normalizes rate-limit hints and honors them when planning retries", () => {
-    const error = Object.assign(new Error("429 too many requests"), {
-      status: 429,
-      response: { headers: { "retry-after": "30" } },
+    const error = Object.assign(new Error("rate limited"), {
+      statusCode: 429,
+      responseHeaders: { "Retry-After": "30" },
     });
 
     expect(createProviderError(error)).toMatchObject({

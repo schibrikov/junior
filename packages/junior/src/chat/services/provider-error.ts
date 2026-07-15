@@ -50,6 +50,7 @@ export class ProviderError extends Error {
 type ErrorShape = Error & {
   status?: unknown;
   statusCode?: unknown;
+  responseHeaders?: unknown;
   response?: { headers?: unknown };
 };
 
@@ -80,13 +81,16 @@ function extractRetryAfterMs(
 ): number | undefined {
   const headers =
     error instanceof Error
-      ? (error as ErrorShape).response?.headers
+      ? ((error as ErrorShape).responseHeaders ??
+        (error as ErrorShape).response?.headers)
       : undefined;
   const retryAfter =
     headers instanceof Headers
       ? headers.get("retry-after")
       : headers && typeof headers === "object"
-        ? (headers as Record<string, unknown>)["retry-after"]
+        ? Object.entries(headers as Record<string, unknown>).find(
+            ([name]) => name.toLowerCase() === "retry-after",
+          )?.[1]
         : undefined;
   const raw =
     typeof retryAfter === "string" || typeof retryAfter === "number"
