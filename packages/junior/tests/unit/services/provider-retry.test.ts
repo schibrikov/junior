@@ -4,6 +4,8 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import type { PiMessage } from "@/chat/pi/messages";
 import {
   createProviderError,
+  getProviderErrorAttributes,
+  getProviderErrorUserMessage,
   isProviderRetryError,
   isRetryableProviderMessage,
   ProviderError,
@@ -122,6 +124,8 @@ describe("provider retry helpers", () => {
   it("retries common unstructured server failures", () => {
     for (const message of [
       "Internal Server Error",
+      "Error: 502 Bad Gateway",
+      "Gateway Timeout",
       "upstream request failed",
       "An unexpected error occurred",
     ]) {
@@ -131,6 +135,27 @@ describe("provider retry helpers", () => {
         fallbackEligible: true,
       });
     }
+  });
+
+  it("keeps the gateway provider identity separate from the resolved provider", () => {
+    const attributes = getProviderErrorAttributes(
+      createProviderError(XAI_SERVICE_UNAVAILABLE),
+    );
+
+    expect(attributes).toMatchObject({
+      "app.ai.provider_error.resolved_provider": "xai",
+      "gen_ai.request.model": "xai/grok-4.5",
+    });
+    expect(attributes).not.toHaveProperty("gen_ai.provider.name");
+  });
+
+  it("does not claim a retry happened in terminal capacity copy", () => {
+    const message = getProviderErrorUserMessage(
+      createProviderError("Provider capacity exceeded"),
+    );
+
+    expect(message).toContain("at capacity");
+    expect(message).not.toContain("retried");
   });
 
   it("does not retry explicit credential failures", () => {

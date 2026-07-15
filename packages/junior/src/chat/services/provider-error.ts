@@ -67,7 +67,7 @@ function extractStatus(error: unknown, message: string): number | undefined {
     if (typeof shaped.statusCode === "number") return shaped.statusCode;
   }
   const match = message.match(
-    /^([45]\d\d)\b|\bstatus(?:Code)?["'=:\s]+([45]\d\d)\b/i,
+    /^(?:Error:\s*)?([45]\d\d)\b|\bstatus(?:Code)?["'=:\s]+([45]\d\d)\b/i,
   );
   const status = match?.[1] ?? match?.[2];
   return status ? Number(status) : undefined;
@@ -136,7 +136,7 @@ function classifyProviderError(
     return "network";
   if (status !== undefined && status >= 500) return "server";
   if (
-    /service.?unavailable|internal server error|upstream (?:request )?failed|unexpected error occurred/i.test(
+    /service.?unavailable|internal server error|bad gateway|gateway timeout|upstream (?:request )?failed|unexpected error occurred/i.test(
       message,
     )
   )
@@ -202,7 +202,7 @@ export function isRetryableProviderMessage(message: {
 export function getProviderErrorUserMessage(error: ProviderError): string {
   switch (error.kind) {
     case "capacity":
-      return "The selected model is temporarily unavailable. I retried it, but it is still at capacity. Please try again shortly.";
+      return "The selected model is temporarily unavailable because it is at capacity. Please try again shortly.";
     case "rate_limit": {
       const seconds = error.retryAfterMs
         ? Math.max(1, Math.ceil(error.retryAfterMs / 1_000))
@@ -239,7 +239,9 @@ export function getProviderErrorAttributes(
     ...(error.retryAfterMs !== undefined
       ? { "app.ai.provider_error.retry_after_ms": error.retryAfterMs }
       : {}),
-    ...(error.provider ? { "gen_ai.provider.name": error.provider } : {}),
+    ...(error.provider
+      ? { "app.ai.provider_error.resolved_provider": error.provider }
+      : {}),
     ...(error.modelId ? { "gen_ai.request.model": error.modelId } : {}),
   };
 }
