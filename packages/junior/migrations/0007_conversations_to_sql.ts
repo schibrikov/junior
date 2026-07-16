@@ -20,6 +20,7 @@ type ConversationTarget = Pick<
   "backfillConversation" | "listByActivity"
 >;
 
+/** Backfill retained state conversations and turn metrics into SQL. */
 export async function migrateConversationsToSql(
   context: {
     io?: { info(message: string): void };

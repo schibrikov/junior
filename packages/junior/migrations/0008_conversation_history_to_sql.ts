@@ -90,8 +90,8 @@ var contextEpochStartedEntrySchema = z3.union([
     .object({
       type: z3.literal("context_epoch_started"),
       reason: z3.union([z3.literal("compaction"), z3.literal("rollback")]),
-      // TODO(v0.97.0): Remove support for deployed compaction/rollback markers
-      // without model bindings after those rows pass the retention horizon.
+      // This historical migration permanently accepts deployed markers that
+      // predate model bindings.
       modelProfile: z3.undefined().optional(),
       modelId: z3.undefined().optional(),
     })
@@ -1066,6 +1066,7 @@ var legacyThreadStateSnapshotSchema2 = z5.object({
     .passthrough()
     .optional(),
 });
+/** Import retained legacy session history and visible messages into SQL. */
 async function migrateConversationHistoryToSql(context, options = {}) {
   const source = createMigrationStateConversationStore(context.stateAdapter);
   const executor = options.executor;

@@ -2,20 +2,135 @@ import type {
   MigrationJsonValue,
   MigrationV1,
 } from "@sentry/junior-migrations";
+import { z } from "zod";
 
 const TASK_INDEX_KEY = "junior:scheduler:tasks";
 const TASK_KEY_PREFIX = "junior:scheduler:task:";
 const ACTIVE_RUN_KEY_PREFIX = "junior:scheduler:active:";
 const RUN_KEY_PREFIX = "junior:scheduler:run:";
-const TASK_STATUSES = new Set(["active", "paused", "blocked", "deleted"]);
-const RUN_STATUSES = new Set([
-  "pending",
-  "running",
-  "completed",
-  "failed",
-  "blocked",
-  "skipped",
+const nonBlankStringSchema = z
+  .string()
+  .refine((value) => value.trim().length > 0);
+const exactActorUserIdSchema = z
+  .string()
+  .min(1)
+  .refine(
+    (value) => value === value.trim() && value.toLowerCase() !== "unknown",
+  );
+const slackTeamIdSchema = z.string().regex(/^T[A-Z0-9]+$/);
+const slackConversationIdSchema = z.string().regex(/^(C|G|D)[A-Z0-9]+$/);
+const slackDestinationSchema = z
+  .object({
+    platform: z.literal("slack"),
+    teamId: slackTeamIdSchema,
+    channelId: slackConversationIdSchema,
+  })
+  .strict();
+const pluginCredentialSubjectSchema = z.discriminatedUnion("allowedWhen", [
+  z
+    .object({
+      type: z.literal("user"),
+      userId: exactActorUserIdSchema,
+      allowedWhen: z.literal("private-direct-conversation"),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("user"),
+      userId: exactActorUserIdSchema,
+      allowedWhen: z.literal("scheduled-task"),
+      taskId: nonBlankStringSchema.refine((value) => value === value.trim()),
+    })
+    .strict(),
 ]);
+const taskPrincipalSchema = z
+  .object({
+    slackUserId: exactActorUserIdSchema,
+    fullName: z.string().optional(),
+    userName: z.string().optional(),
+  })
+  .strict();
+const recurrenceSchema = z
+  .object({
+    dayOfMonth: z.number().optional(),
+    frequency: z.enum(["daily", "weekly", "monthly", "yearly"]),
+    interval: z.number(),
+    month: z.number().optional(),
+    startDate: z.string(),
+    time: z.object({ hour: z.number(), minute: z.number() }).strict(),
+    weekdays: z.array(z.number()).optional(),
+  })
+  .strict();
+const taskFields = {
+  id: z.string(),
+  conversationAccess: z
+    .object({
+      audience: z.enum(["direct", "group", "channel"]),
+      visibility: z.enum(["private", "public", "unknown"]),
+    })
+    .strict()
+    .optional(),
+  createdAtMs: z.number(),
+  createdBy: taskPrincipalSchema,
+  destination: slackDestinationSchema,
+  executionActor: z
+    .object({ platform: z.literal("system"), name: z.string() })
+    .strict()
+    .optional(),
+  lastRunAtMs: z.number().optional(),
+  nextRunAtMs: z.number().optional(),
+  originalRequest: z.string().optional(),
+  runNowAtMs: z.number().optional(),
+  schedule: z
+    .object({
+      description: z.string(),
+      kind: z.enum(["one_off", "recurring"]),
+      recurrence: recurrenceSchema.optional(),
+      timezone: z.string(),
+    })
+    .strict(),
+  status: z.enum(["active", "paused", "blocked", "deleted"]),
+  statusReason: z.string().optional(),
+  task: z.object({ text: z.string() }).strict(),
+  updatedAtMs: z.number(),
+  version: z.number().optional(),
+};
+const currentTaskSchema = z
+  .object({
+    ...taskFields,
+    credentialMode: z.enum(["system", "creator"]),
+  })
+  .strict();
+const legacyTaskSchema = z
+  .object({
+    ...taskFields,
+    credentialSubject: pluginCredentialSubjectSchema.optional(),
+  })
+  .strict();
+const runSchema = z
+  .object({
+    id: z.string(),
+    attempt: z.number(),
+    claimedAtMs: z.number(),
+    completedAtMs: z.number().optional(),
+    dispatchId: z.string().optional(),
+    errorMessage: z.string().optional(),
+    idempotencyKey: z.string().optional(),
+    resultMessageTs: z.string().optional(),
+    scheduledForMs: z.number(),
+    startedAtMs: z.number().optional(),
+    status: z.enum([
+      "pending",
+      "running",
+      "completed",
+      "failed",
+      "blocked",
+      "skipped",
+    ]),
+    taskId: z.string(),
+    taskVersion: z.number().optional(),
+  })
+  .strict();
 
 type JsonRecord = Record<string, MigrationJsonValue>;
 
@@ -51,56 +166,33 @@ function finiteNumber(
 }
 
 function taskRecord(value: unknown): JsonRecord | undefined {
-  const task = record(value);
-  const destination = record(task?.destination);
-  const spec = record(task?.task);
-  const id = task?.id;
-  const status = task?.status;
-  const createdAtMs = finiteNumber(task?.createdAtMs);
-  if (
-    !task ||
-    typeof id !== "string" ||
-    typeof destination?.teamId !== "string" ||
-    typeof spec?.text !== "string" ||
-    typeof status !== "string" ||
-    !TASK_STATUSES.has(status) ||
-    createdAtMs === undefined
-  ) {
-    return undefined;
+  const current = currentTaskSchema.safeParse(record(value));
+  if (current.success) {
+    const { version: _version, ...task } = current.data;
+    return task as JsonRecord;
   }
+  const legacy = legacyTaskSchema.safeParse(record(value));
+  if (!legacy.success) return undefined;
   const {
     credentialSubject: _credentialSubject,
     version: _version,
-    ...current
-  } = task;
+    ...task
+  } = legacy.data;
   return {
-    ...current,
-    credentialMode: current.credentialMode === "creator" ? "creator" : "system",
-  };
+    ...task,
+    credentialMode: "system",
+  } as JsonRecord;
 }
 
 function runRecord(value: unknown): JsonRecord | undefined {
-  const run = record(value);
-  const id = run?.id;
-  const taskId = run?.taskId;
-  const status = run?.status;
-  const scheduledForMs = finiteNumber(run?.scheduledForMs);
-  if (
-    !run ||
-    typeof id !== "string" ||
-    typeof taskId !== "string" ||
-    typeof status !== "string" ||
-    !RUN_STATUSES.has(status) ||
-    scheduledForMs === undefined
-  ) {
-    return undefined;
-  }
+  const parsed = runSchema.safeParse(record(value));
+  if (!parsed.success) return undefined;
   const {
     idempotencyKey: _idempotencyKey,
     taskVersion: _taskVersion,
-    ...current
-  } = run;
-  return current;
+    ...run
+  } = parsed.data;
+  return run as JsonRecord;
 }
 
 const migration = {
@@ -121,11 +213,14 @@ const migration = {
         continue;
       }
       tasks.push(task);
-      const [stored] = await context.database.query<{ id: string }>(
-        "SELECT id FROM junior_scheduler_tasks WHERE id = $1 LIMIT 1",
+      const [stored] = await context.database.query<{ record: unknown }>(
+        "SELECT record FROM junior_scheduler_tasks WHERE id = $1 LIMIT 1",
         [id],
       );
-      if (stored) {
+      if (
+        stored &&
+        currentTaskSchema.safeParse(record(stored.record)).success
+      ) {
         existing += 1;
         continue;
       }
@@ -171,11 +266,11 @@ const migration = {
     }
 
     for (const run of runs) {
-      const [stored] = await context.database.query<{ id: string }>(
-        "SELECT id FROM junior_scheduler_runs WHERE id = $1 LIMIT 1",
+      const [stored] = await context.database.query<{ record: unknown }>(
+        "SELECT record FROM junior_scheduler_runs WHERE id = $1 LIMIT 1",
         [run.id],
       );
-      if (stored) {
+      if (stored && runRecord(stored.record)) {
         existing += 1;
         continue;
       }
