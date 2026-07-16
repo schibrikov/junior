@@ -404,7 +404,7 @@ WHERE table_schema = 'public'
   )
 ORDER BY column_name
 `);
-      expect(migrationRows?.count).toBe(4);
+      expect(migrationRows?.count).toBe(5);
       expect(searchIndex?.exists).toBe(true);
       expect(metricColumns.map((row) => row.column_name)).toEqual([
         "duration_ms",

@@ -2,10 +2,18 @@
  * Repair legacy usage from durable SQL steps in bounded, retry-safe batches.
  * Ephemeral run summaries are not an authority because TTL can erase evidence.
  */
-import { getChatConfig } from "@/chat/config";
-import { createJuniorSqlExecutor } from "@/db/executor";
-import type { JuniorSqlExecutor } from "@/db/db";
-import type { MigrationContext, MigrationResult } from "../types";
+import type {
+  MigrationDatabaseAdapter,
+  MigrationV1,
+} from "@sentry/junior-migrations";
+
+type MigrationResult = {
+  existing: number;
+  migrated: number;
+  missing: number;
+  scanned: number;
+  skipped?: number;
+};
 
 const CONVERSATION_USAGE_REPAIR_BATCH_SIZE = 500;
 const MAX_SAFE_INTEGER = 9_007_199_254_740_991;
@@ -241,72 +249,68 @@ ORDER BY candidate.conversation_id
 
 /** Rebuild legacy conversation usage from canonical durable assistant messages. */
 export async function repairConversationUsage(
-  _context: MigrationContext,
+  _context: {
+    io?: { info(message: string): void };
+    stateAdapter?: unknown;
+  },
   options: {
     batchSize?: number;
-    executor?: JuniorSqlExecutor;
-  } = {},
+    executor: MigrationDatabaseAdapter;
+  },
 ): Promise<MigrationResult> {
-  let executor = options.executor;
-  let closeExecutor: (() => Promise<void>) | undefined;
-  if (!executor) {
-    const { sql } = getChatConfig();
-    executor = createJuniorSqlExecutor({
-      connectionString: sql.databaseUrl,
-      driver: sql.driver,
-    });
-    closeExecutor = () => executor!.close();
-  }
-
+  const executor = options.executor;
   const batchSize = Math.max(
     1,
     Math.floor(options.batchSize ?? CONVERSATION_USAGE_REPAIR_BATCH_SIZE),
   );
-  try {
-    let cursor = "";
-    let existing = 0;
-    let migrated = 0;
-    let missing = 0;
-    let scanned = 0;
-    let skipped = 0;
+  let cursor = "";
+  let existing = 0;
+  let migrated = 0;
+  let missing = 0;
+  let scanned = 0;
+  let skipped = 0;
 
-    while (true) {
-      const sources = await executor.withLock(REPAIR_LOCK, () =>
-        executor.query<UsageRepairSource>(USAGE_REPAIR_BATCH_SQL, [
-          cursor,
-          batchSize,
-        ]),
-      );
-      if (sources.length === 0) break;
+  while (true) {
+    const sources = await executor.withLock(REPAIR_LOCK, () =>
+      executor.query<UsageRepairSource>(USAGE_REPAIR_BATCH_SQL, [
+        cursor,
+        batchSize,
+      ]),
+    );
+    if (sources.length === 0) break;
 
-      scanned += sources.length;
-      for (const source of sources) {
-        if (!source.repairable) {
-          missing += 1;
-        } else if (source.changed) {
-          migrated += 1;
-        } else if (source.matched) {
-          existing += 1;
-        } else {
-          skipped += 1;
-        }
+    scanned += sources.length;
+    for (const source of sources) {
+      if (!source.repairable) {
+        missing += 1;
+      } else if (source.changed) {
+        migrated += 1;
+      } else if (source.matched) {
+        existing += 1;
+      } else {
+        skipped += 1;
       }
-      cursor = sources.at(-1)!.conversationId;
     }
-
-    return {
-      existing,
-      migrated,
-      missing,
-      scanned,
-      ...(skipped > 0 ? { skipped } : {}),
-    };
-  } finally {
-    await closeExecutor?.();
+    cursor = sources.at(-1)!.conversationId;
   }
+
+  return {
+    existing,
+    migrated,
+    missing,
+    scanned,
+    ...(skipped > 0 ? { skipped } : {}),
+  };
 }
 
-export const conversationUsageRepairMigration = {
-  name: "repair-conversation-usage",
-  run: repairConversationUsage,
-};
+const migration = {
+  apiVersion: 1,
+  async up(context) {
+    return await repairConversationUsage(
+      { io: { info: context.log } },
+      { executor: context.database },
+    );
+  },
+} satisfies MigrationV1;
+
+export default migration;

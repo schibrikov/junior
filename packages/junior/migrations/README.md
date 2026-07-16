@@ -1,9 +1,10 @@
 # SQL migrations for `@sentry/junior`
 
 This migration folder extends Drizzle Kit's journal with self-contained
-TypeScript data migrations. Drizzle Kit owns numbering, snapshots, and journal
-entries; `junior upgrade` executes each entry as either `<tag>.sql` or
-`<tag>.ts` through `@sentry/junior-migrations`.
+TypeScript data migrations. Drizzle Kit owns numbering, schema snapshots, and
+journal entries; `junior upgrade` executes each entry as either `<tag>.sql` or
+`<tag>.ts` through `@sentry/junior-migrations`. Data entries do not retain an
+unchanged snapshot.
 
 1. Edit the schema under `src/db/schema/`.
 2. Run `pnpm --filter @sentry/junior db:generate --name <migration_name>`.

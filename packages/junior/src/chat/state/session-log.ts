@@ -554,9 +554,10 @@ function subagentEndedEntry(args: {
   };
 }
 
-function decode(value: unknown): SessionLogEntry {
+/** Decode one persisted session-log entry for versioned migration helpers. */
+export function decodeSessionLogEntry(value: unknown): SessionLogEntry {
   if (typeof value === "string") {
-    return decode(JSON.parse(value) as unknown);
+    return decodeSessionLogEntry(JSON.parse(value) as unknown);
   }
 
   const parsed = sessionLogEntrySchema.safeParse(migrateStoredEntry(value));
@@ -812,7 +813,7 @@ function redisStore(redisStateAdapter: RedisStateAdapter): SessionLogStore {
     },
     async read(scope) {
       const values = await client.lRange(key(scope), 0, -1);
-      return values.map(decode);
+      return values.map(decodeSessionLogEntry);
     },
   };
 }
@@ -833,8 +834,8 @@ function stateStore(): SessionLogStore {
       try {
         const existingValue = await stateAdapter.get(listKey);
         const existingEntries = Array.isArray(existingValue)
-          ? existingValue.map(decode)
-          : (await stateAdapter.getList(listKey)).map(decode);
+          ? existingValue.map(decodeSessionLogEntry)
+          : (await stateAdapter.getList(listKey)).map(decodeSessionLogEntry);
         await stateAdapter.set(
           listKey,
           [...existingEntries, ...entries],
@@ -848,10 +849,10 @@ function stateStore(): SessionLogStore {
       const listKey = rawKey(scope);
       const value = await stateAdapter.get(listKey);
       if (Array.isArray(value)) {
-        return value.map(decode);
+        return value.map(decodeSessionLogEntry);
       }
       const values = await stateAdapter.getList(listKey);
-      return values.map(decode);
+      return values.map(decodeSessionLogEntry);
     },
   };
 }
@@ -872,7 +873,7 @@ async function loadEntries(
   },
 ): Promise<SessionLogEntry[]> {
   const store = args.store ?? (await defaultStore());
-  return (await store.read(args)).map(decode);
+  return (await store.read(args)).map(decodeSessionLogEntry);
 }
 
 /**
