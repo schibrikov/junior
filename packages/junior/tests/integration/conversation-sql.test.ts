@@ -20,7 +20,7 @@ describe("conversation SQL local mode", () => {
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
 
       const rows = await fixture.sql.query<{
         column_name: string;
@@ -132,7 +132,7 @@ INSERT INTO drizzle.__drizzle_migrations (hash, created_at)
 VALUES ('host-migration', 9999999999999)
 `);
 
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
 
       const [host] = await fixture.sql.query<{ count: number }>(
         "SELECT count(*)::integer AS count FROM drizzle.__drizzle_migrations",
@@ -156,7 +156,7 @@ VALUES ('host-migration', 9999999999999)
       });
 
       try {
-        await migrateSchema(fixture.sql);
+        await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
         await fixture.sql.execute(`
 CREATE TABLE junior_schema_migrations (
   id TEXT PRIMARY KEY,
@@ -191,7 +191,10 @@ ALTER TABLE junior_conversations
           second.query("SELECT 1"),
         ]);
 
-        await Promise.all([migrateSchema(fixture.sql), migrateSchema(second)]);
+        await Promise.all([
+          migrateSchema(fixture.sql, { mode: "schema-bootstrap" }),
+          migrateSchema(second, { mode: "schema-bootstrap" }),
+        ]);
         const [journal] = await fixture.sql.query<{ count: number }>(
           "SELECT count(*)::integer AS count FROM drizzle.__drizzle_junior_core",
         );
@@ -207,8 +210,8 @@ ALTER TABLE junior_conversations
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
 
       const conversation = buildJuniorSqlConversation({
         conversationId: "slack:C123:1718123456.000000",
@@ -291,7 +294,7 @@ WHERE conversation_id = $1
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       await fixture.sql.execute(`
 CREATE TABLE junior_schema_migrations (
   id TEXT PRIMARY KEY,
@@ -322,7 +325,7 @@ ALTER TABLE junior_conversations
   DROP COLUMN metric_run_id
 `);
 
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
 
       const metricColumns = await fixture.sql.query<{ column_name: string }>(`
 SELECT column_name
@@ -357,7 +360,7 @@ ORDER BY column_name
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       await fixture.sql.execute(`
 CREATE TABLE junior_schema_migrations (
   id TEXT PRIMARY KEY,
@@ -383,7 +386,7 @@ VALUES
         "ALTER TABLE junior_conversations DROP COLUMN archived_at",
       );
 
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
 
       const [migrationRows] = await fixture.sql.query<{ count: number }>(
         "SELECT count(*)::integer AS count FROM drizzle.__drizzle_junior_core",
@@ -433,9 +436,9 @@ INSERT INTO junior_schema_migrations (id, checksum)
 VALUES ('0001_conversation_core', 'legacy-checksum-1')
 `);
 
-      await expect(migrateSchema(fixture.sql)).rejects.toThrow(
-        "Cannot adopt partial legacy core migration state",
-      );
+      await expect(
+        migrateSchema(fixture.sql, { mode: "schema-bootstrap" }),
+      ).rejects.toThrow("Cannot adopt partial legacy core migration state");
     } finally {
       await fixture.close();
     }
@@ -445,7 +448,7 @@ VALUES ('0001_conversation_core', 'legacy-checksum-1')
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       const store = createSqlStore(fixture.sql);
 
       await recordAgentTurnSessionSummary({

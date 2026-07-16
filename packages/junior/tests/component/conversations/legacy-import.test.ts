@@ -40,7 +40,7 @@ const ORIGINAL_ENV = vi.hoisted(() => ({
 
 async function processSqlStores() {
   const executor = getSqlExecutor();
-  await migrateSchema(executor);
+  await migrateSchema(executor, { mode: "schema-bootstrap" });
   return {
     executor,
     stepStore: getAgentStepStore(),
@@ -112,7 +112,7 @@ describe("legacy conversation import", () => {
 
   it("imports steps, advisor child, and visible messages once, idempotently", async () => {
     const fixture = await createLocalJuniorSqlFixture();
-    await migrateSchema(fixture.sql);
+    await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
     const stepStore = createSqlAgentStepStore(fixture.sql);
     const messageStore = createSqlConversationMessageStore(fixture.sql);
     const childId = `advisor:${CONVERSATION_ID}`;
@@ -255,7 +255,7 @@ describe("legacy conversation import", () => {
 
   it("rolls back steps when the transactional message import fails", async () => {
     const fixture = await createLocalJuniorSqlFixture();
-    await migrateSchema(fixture.sql);
+    await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
     const stepStore = createSqlAgentStepStore(fixture.sql);
     const messageStore = createSqlConversationMessageStore(fixture.sql);
 
@@ -316,7 +316,7 @@ describe("legacy conversation import", () => {
 
   it("seals a completed message-only import without step rows", async () => {
     const fixture = await createLocalJuniorSqlFixture();
-    await migrateSchema(fixture.sql);
+    await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
     const stepStore = createSqlAgentStepStore(fixture.sql);
     const messageStore = createSqlConversationMessageStore(fixture.sql);
     const loadVisibleMessages = vi.fn(async () => [
@@ -381,7 +381,7 @@ describe("legacy conversation import", () => {
 
   it("never fabricates import-time timestamps for timestamp-less rows", async () => {
     const fixture = await createLocalJuniorSqlFixture();
-    await migrateSchema(fixture.sql);
+    await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
     const stepStore = createSqlAgentStepStore(fixture.sql);
     const messageStore = createSqlConversationMessageStore(fixture.sql);
     const before = Date.now();
@@ -563,7 +563,7 @@ describe("legacy conversation import", () => {
 
   it("rejects a legacy import when the SQL transcript was already purged", async () => {
     const fixture = await createLocalJuniorSqlFixture();
-    await migrateSchema(fixture.sql);
+    await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
     const stepStore = createSqlAgentStepStore(fixture.sql);
     const messageStore = createSqlConversationMessageStore(fixture.sql);
 
@@ -648,7 +648,7 @@ describe("legacy conversation import", () => {
     ]);
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       const context = { io: { info: () => {} }, stateAdapter };
       await expect(
         migrateConversationHistoryToSql(context, { executor: fixture.sql }),
@@ -682,7 +682,7 @@ describe("legacy conversation import", () => {
 
   it("replaces NUL characters in imported agent steps", async () => {
     const fixture = await createLocalJuniorSqlFixture();
-    await migrateSchema(fixture.sql);
+    await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
     const stepStore = createSqlAgentStepStore(fixture.sql);
     const messageStore = createSqlConversationMessageStore(fixture.sql);
 
@@ -720,7 +720,7 @@ describe("legacy conversation import", () => {
 
   it("reads legacy visible messages from a real thread-state payload", async () => {
     const fixture = await createLocalJuniorSqlFixture();
-    await migrateSchema(fixture.sql);
+    await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
     const messageStore = createSqlConversationMessageStore(fixture.sql);
 
     // Persisted pre-cutover shape: the visible transcript nested under
@@ -783,7 +783,7 @@ describe("legacy conversation import", () => {
 
   it("rejects malformed legacy visible messages", async () => {
     const fixture = await createLocalJuniorSqlFixture();
-    await migrateSchema(fixture.sql);
+    await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
     const messageStore = createSqlConversationMessageStore(fixture.sql);
     const stateAdapter = getStateAdapter();
     await stateAdapter.connect();

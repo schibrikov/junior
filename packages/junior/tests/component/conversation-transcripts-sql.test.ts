@@ -223,8 +223,8 @@ describe("conversation transcript SQL stores", () => {
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
 
       const [applied] = await fixture.sql.query<{ count: number }>(
         "SELECT count(*)::integer AS count FROM drizzle.__drizzle_junior_core",
@@ -239,7 +239,7 @@ describe("conversation transcript SQL stores", () => {
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       await seedConversation(fixture, CONVERSATION_ID);
       const store = createSqlAgentStepStore(fixture.sql);
 
@@ -292,7 +292,7 @@ describe("conversation transcript SQL stores", () => {
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       await seedConversation(fixture, CONVERSATION_ID);
       const store = createSqlAgentStepStore(fixture.sql);
 
@@ -323,7 +323,7 @@ describe("conversation transcript SQL stores", () => {
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       await seedConversation(fixture, CONVERSATION_ID);
       const store = createSqlAgentStepStore(fixture.sql);
 
@@ -365,7 +365,7 @@ describe("conversation transcript SQL stores", () => {
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       await seedConversation(fixture, CONVERSATION_ID);
       const store = createSqlAgentStepStore(fixture.sql);
       const entry = {
@@ -390,7 +390,7 @@ describe("conversation transcript SQL stores", () => {
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       await seedConversation(fixture, CONVERSATION_ID);
       const store = createSqlAgentStepStore(fixture.sql);
       await store.append(CONVERSATION_ID, [
@@ -435,7 +435,7 @@ describe("conversation transcript SQL stores", () => {
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       await seedConversation(fixture, CONVERSATION_ID);
       const store = createSqlAgentStepStore(fixture.sql);
 
@@ -467,7 +467,7 @@ INSERT INTO junior_agent_steps (
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       await seedConversation(fixture, CONVERSATION_ID);
       const store = createSqlConversationMessageStore(fixture.sql);
 
@@ -524,7 +524,7 @@ INSERT INTO junior_agent_steps (
     }
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       // Seed an old activity clock; content writes must refresh the window.
       await seedConversation(fixture, CONVERSATION_ID);
       await fixture.sql
@@ -586,7 +586,7 @@ INSERT INTO junior_agent_steps (
     const fixture = await createLocalJuniorSqlFixture();
 
     try {
-      await migrateSchema(fixture.sql);
+      await migrateSchema(fixture.sql, { mode: "schema-bootstrap" });
       await seedConversation(fixture, CONVERSATION_ID);
       await seedConversation(fixture, CHILD_CONVERSATION_ID, CONVERSATION_ID);
       const steps = createSqlAgentStepStore(fixture.sql);
