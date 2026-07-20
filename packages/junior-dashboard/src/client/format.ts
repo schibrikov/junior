@@ -126,6 +126,8 @@ function formatNumber(value: number | undefined): string {
   if (number < 1000) return String(number);
 
   const units: Array<[string, number]> = [
+    ["t", 1_000_000_000_000],
+    ["b", 1_000_000_000],
     ["m", 1_000_000],
     ["k", 1_000],
   ];
@@ -468,11 +470,25 @@ export function summarizeUsage(
   return summary.totalTokens > 0 ? summary : undefined;
 }
 
-/** Format a summarized token counter for compact metadata. */
+/** Format the most useful token counters for compact metadata. */
 export function formatTokenSummary(
   summary: TokenUsageSummary | undefined,
 ): string {
-  return summary ? `${formatNumber(summary.totalTokens)} tokens` : "";
+  if (!summary) return "";
+  const parts = [
+    summary.inputTokens !== undefined
+      ? `${formatNumber(summary.inputTokens)} input`
+      : undefined,
+    summary.outputTokens !== undefined
+      ? `${formatNumber(summary.outputTokens)} output`
+      : undefined,
+    summary.cachedInputTokens !== undefined
+      ? `${formatNumber(summary.cachedInputTokens)} cached`
+      : undefined,
+  ].filter((part): part is string => part !== undefined);
+  return parts.length > 0
+    ? parts.join(" · ")
+    : `${formatNumber(summary.totalTokens)} tokens`;
 }
 
 /** Format the persisted cumulative token count for a conversation. */
@@ -909,6 +925,7 @@ export function buildConversations(
 ): Conversation[] {
   return summaries
     .map((summary) => ({
+      archivedAt: summary.archivedAt,
       channel: summary.channel,
       channelName: summary.channelName,
       channelNameRedacted: summary.channelNameRedacted,
@@ -977,6 +994,7 @@ export function filterConversationList(
   const location = filters.location?.trim();
 
   return conversations.filter((conversation) => {
+    if (conversation.archivedAt) return false;
     if (source && conversation.surface !== source) return false;
     if (location && conversation.locationId !== location) return false;
     if (actor && conversationActorKey(conversation) !== actor) {

@@ -15,9 +15,8 @@ import {
   type Harness,
   type HarnessRun,
   type JsonValue,
-  type NormalizedMessage,
   type NormalizedSession,
-  type ToolCallRecord,
+  type TranscriptEvent,
 } from "vitest-evals/harness";
 import { registerLogRecordSink, type EmittedLogRecord } from "@/chat/logging";
 import { getAgentStepStore, getConversationMessageStore } from "@/chat/db";
@@ -43,9 +42,55 @@ import {
   runEvalScenario,
 } from "./behavior-harness";
 
+interface NormalizedMessage {
+  role: "system" | "user" | "assistant";
+  content?: JsonValue;
+  metadata?: Record<string, JsonValue>;
+}
+
+interface ToolCallRecord {
+  name: string;
+  arguments?: Record<string, JsonValue>;
+  result?: JsonValue;
+  error?: { message: string };
+}
+
 type HarnessEvalResult = EvalResult & {
   sessionMessages: NormalizedMessage[];
 };
+
+type ReactionAddedMessage = NormalizedMessage & {
+  role: "assistant";
+  content: {
+    type: "reaction_added";
+    emoji: string;
+  };
+};
+
+function isReactionAddedMessage(
+  message: NormalizedMessage,
+): message is ReactionAddedMessage {
+  const content = message.content;
+  return (
+    message.role === "assistant" &&
+    message.metadata?.event_type === "reaction_added" &&
+    content !== null &&
+    typeof content === "object" &&
+    !Array.isArray(content) &&
+    content.type === "reaction_added" &&
+    typeof content.emoji === "string"
+  );
+}
+
+/** Returns typed reaction emoji side effects recorded in an eval session. */
+export function reactionEmojis(session: NormalizedSession): string[] {
+  return session.events
+    .filter(
+      (event): event is TranscriptEvent & ReactionAddedMessage =>
+        event.type === "message" && isReactionAddedMessage(event),
+    )
+    .map((message) => message.content.emoji);
+}
 
 function hasAssistantStatusPending(result: EvalResult): boolean {
   const lastByThread = new Map<string, string>();
@@ -151,21 +196,26 @@ function toLogMetadata(record: EmittedLogRecord): Record<string, JsonValue> {
   });
 }
 
-function serializeVisibleTranscript(session: NormalizedSession): string {
+/** Serialize user-visible conversation text and Slack author attribution. */
+export function serializeVisibleTranscript(session: NormalizedSession): string {
   return JSON.stringify(
-    session.messages.flatMap((message) => {
+    session.events.flatMap((event) => {
       if (
-        (message.role !== "user" && message.role !== "assistant") ||
-        typeof message.content !== "string" ||
-        message.content.trim().length === 0 ||
-        message.metadata?.rubric_visible === false
+        event.type !== "message" ||
+        (event.role !== "user" && event.role !== "assistant") ||
+        typeof event.content !== "string" ||
+        event.content.trim().length === 0 ||
+        event.metadata?.rubric_visible === false
       ) {
         return [];
       }
       return [
         {
-          role: message.role,
-          content: message.content,
+          role: event.role,
+          ...(event.role === "user" && event.metadata?.author_name
+            ? { author: event.metadata.author_name }
+            : {}),
+          content: event.content,
         },
       ];
     }),
@@ -185,7 +235,6 @@ function toAssistantPostMessage(
       ...(post.channel ? { channel: post.channel } : {}),
       ...(post.thread_ts ? { thread_ts: post.thread_ts } : {}),
       files: post.files,
-      rubric_visible: false,
     }),
   };
 }
@@ -198,10 +247,7 @@ function buildPostKey(post: {
   return `${post.channel ?? ""}\u0000${post.thread_ts ?? ""}\u0000${post.text}`;
 }
 
-function toSessionMessages(
-  result: HarnessEvalResult,
-  toolCalls: ToolCallRecord[],
-): NormalizedMessage[] {
+function toSessionMessages(result: HarnessEvalResult): NormalizedMessage[] {
   const observedPostKeys = new Set(
     result.sessionMessages.flatMap((message) => {
       if (message.role !== "assistant" || typeof message.content !== "string") {
@@ -234,7 +280,6 @@ function toSessionMessages(
             event_type: post.thread_ts ? "thread_post" : "channel_post",
             channel: post.channel,
             ...(post.thread_ts ? { thread_ts: post.thread_ts } : {}),
-            rubric_visible: false,
           }),
         }),
       ),
@@ -265,14 +310,6 @@ function toSessionMessages(
         },
       }),
     ),
-    ...(toolCalls.length > 0
-      ? [
-          {
-            role: "assistant" as const,
-            toolCalls,
-          },
-        ]
-      : []),
   ];
 }
 
@@ -330,9 +367,52 @@ function toHarnessUsage(result: EvalResult): HarnessRun["usage"] {
   };
 }
 
+function toTranscriptEvents(
+  messages: NormalizedMessage[],
+  toolCallRecords: ToolCallRecord[],
+): TranscriptEvent[] {
+  const messageEvents: TranscriptEvent[] = messages.map((message) => ({
+    type: "message",
+    ...message,
+  }));
+  const toolEvents: TranscriptEvent[] = toolCallRecords.flatMap(
+    (call, index) => {
+      const id = `eval-tool-${index}`;
+      return [
+        {
+          type: "tool_call" as const,
+          id,
+          name: call.name,
+          ...(call.arguments ? { arguments: call.arguments } : {}),
+        },
+        ...(call.error
+          ? [
+              {
+                type: "tool_result" as const,
+                toolCallId: id,
+                name: call.name,
+                error: call.error,
+              },
+            ]
+          : call.result !== undefined
+            ? [
+                {
+                  type: "tool_result" as const,
+                  toolCallId: id,
+                  name: call.name,
+                  content: call.result,
+                },
+              ]
+            : []),
+      ];
+    },
+  );
+  return [...messageEvents, ...toolEvents];
+}
+
 function toHarnessRun(result: HarnessEvalResult, totalMs: number): HarnessRun {
-  const toolCalls = result.toolInvocations.map(toToolCallRecord);
-  const messages = toSessionMessages(result, toolCalls);
+  const toolCallRecords = result.toolInvocations.map(toToolCallRecord);
+  const messages = toSessionMessages(result);
 
   return {
     artifacts: {
@@ -340,7 +420,7 @@ function toHarnessRun(result: HarnessEvalResult, totalMs: number): HarnessRun {
       slack_side_effects: slackSideEffectArtifacts(result),
     },
     session: {
-      messages,
+      events: toTranscriptEvents(messages, toolCallRecords),
       metadata: toJsonRecord({
         slack_metadata: slackMetadata(result),
         log_records: result.logRecords.map(toLogMetadata),

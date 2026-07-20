@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import type { ConversationDetailReport } from "@sentry/junior/api/schema";
 import type { ConversationFeed } from "@sentry/junior/api/schema";
 
-import { useConversationData } from "../api";
+import { useArchiveConversation, useConversationData } from "../api";
 import { buildConversationMarkdown } from "../markdownExport";
 import { CopyMarkdownButton } from "../components/CopyMarkdownButton";
 import { StatusBadge } from "../components/StatusBadge";
@@ -49,6 +49,7 @@ export function ConversationPage(props: {
   const summaries = props.data?.conversations.conversations ?? [];
   const conversations = buildConversations(summaries);
   const detail = useConversationData(conversationId);
+  const archive = useArchiveConversation(conversationId);
   const feedConversation = conversations.find(
     (item) => item.id === conversationId,
   );
@@ -87,39 +88,71 @@ export function ConversationPage(props: {
                 conversation?.lastSeenAt ?? detail.data?.generatedAt,
               )}
             </div>
+            <button
+              className="rounded border border-white/15 px-2.5 py-1 text-white/60 transition hover:border-white/30 hover:text-white disabled:opacity-40"
+              disabled={!conversation || archive.isPending}
+              onClick={() =>
+                archive.mutate({
+                  archived: !conversation?.archivedAt,
+                  lastSeenAt: conversation!.lastSeenAt,
+                })
+              }
+              type="button"
+            >
+              {archive.isPending
+                ? "Saving…"
+                : conversation?.archivedAt
+                  ? "Unarchive"
+                  : "Archive"}
+            </button>
+            {archive.error ? (
+              <div className="text-red-300/80">
+                Could not update archive state.
+              </div>
+            ) : null}
           </div>
           <ConversationStats conversation={conversation} detail={detail.data} />
         </header>
 
         {detail.isPending ? (
           <TranscriptLoading />
-        ) : detail.error ? (
+        ) : detail.error && !detail.data ? (
           <div className="rounded-lg border border-white/[0.07] bg-white/[0.025] p-4 font-mono text-[0.76rem] leading-relaxed text-white/45">
             {detail.error.message}
           </div>
         ) : (
-          <Transcript
-            actions={
-              <CopyMarkdownButton
-                key={`${conversationDetail?.conversationId ?? "loading"}:${conversationDetail?.generatedAt ?? ""}`}
-                getMarkdown={
-                  conversationDetail
-                    ? () =>
-                        buildConversationMarkdown(
-                          conversationDetail,
-                          conversation,
-                        )
-                    : undefined
-                }
-              />
-            }
-            live={conversationIsLive(visualStatus, detail.data)}
-            onOpenSubagentTranscript={({ part, conversation }) => {
-              if (!conversationId) return;
-              setSubagentTarget({ conversation, conversationId, part });
-            }}
-            transcript={detail.data}
-          />
+          <>
+            {detail.error ? (
+              <div className="mb-3 rounded-lg border border-amber-300/15 bg-amber-300/[0.045] px-4 py-2 font-mono text-[0.7rem] text-amber-100/65">
+                Transcript refresh failed. Showing the latest available data.
+              </div>
+            ) : null}
+            <Transcript
+              actions={
+                <CopyMarkdownButton
+                  key={conversationDetail?.conversationId ?? "loading"}
+                  getMarkdown={
+                    conversationDetail
+                      ? () =>
+                          buildConversationMarkdown(
+                            conversationDetail,
+                            conversation,
+                          )
+                      : undefined
+                  }
+                />
+              }
+              live={conversationIsLive(visualStatus, detail.data)}
+              responding={
+                !detail.error && conversationIsLive(visualStatus, detail.data)
+              }
+              onOpenSubagentTranscript={({ part, conversation }) => {
+                if (!conversationId) return;
+                setSubagentTarget({ conversation, conversationId, part });
+              }}
+              transcript={detail.data}
+            />
+          </>
         )}
       </section>
       <SubagentTranscriptDrawer
@@ -224,7 +257,15 @@ function ConversationStats(props: {
       : undefined,
     tokenSummary
       ? {
-          content: <TokenMetric summary={tokenSummary} />,
+          content: (
+            <TokenMetric
+              compactionCount={(props.detail?.contextEvents ?? []).filter(
+                (event) => event.type === "context_compacted",
+              ).length}
+              modelUsage={props.detail?.modelUsage}
+              summary={tokenSummary}
+            />
+          ),
           key: "tokens",
         }
       : undefined,

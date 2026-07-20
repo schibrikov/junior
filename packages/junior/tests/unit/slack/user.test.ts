@@ -8,6 +8,57 @@ import {
 } from "../../msw/handlers/slack-api";
 
 describe("lookupSlackUser", () => {
+  it("uses the real name instead of the custom Slack display name", async () => {
+    resetSlackApiMockState();
+    queueSlackApiResponse("users.info", {
+      body: usersInfoOk({
+        userId: "U789",
+        userName: "alice",
+        displayName: "shipit alice",
+        realName: "Alice Example",
+        email: "alice@example.com",
+      }),
+    });
+
+    await expect(
+      lookupSlackUser("T-DISPLAY-NAME", "U789"),
+    ).resolves.toMatchObject({
+      email: "alice@example.com",
+      fullName: "Alice Example",
+      userName: "alice",
+    });
+  });
+
+  it("accepts null optional Slack profile fields", async () => {
+    resetSlackApiMockState();
+    queueSlackApiResponse("users.info", {
+      body: {
+        ok: true,
+        user: {
+          name: null,
+          profile: { email: null, real_name: null },
+        },
+      },
+    });
+
+    await expect(lookupSlackUser("T-NULLISH", "U789")).resolves.toEqual({});
+  });
+
+  it("rejects malformed Slack profile responses", async () => {
+    resetSlackApiMockState();
+    queueSlackApiResponse("users.info", {
+      body: {
+        ok: true,
+        user: {
+          name: "alice",
+          profile: { real_name: 42 },
+        },
+      },
+    });
+
+    await expect(lookupSlackUser("T-MALFORMED", "U789")).resolves.toBeNull();
+  });
+
   it("caches Slack profiles by workspace and user id", async () => {
     resetSlackApiMockState();
     queueSlackApiResponse("users.info", {

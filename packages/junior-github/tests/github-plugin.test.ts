@@ -449,6 +449,13 @@ describe("github plugin", () => {
     process.env = { ...ORIGINAL_ENV };
   });
 
+  it("uses the sandbox-provided curl implementation", () => {
+    expect(githubPlugin().manifest?.runtimeDependencies).toEqual([
+      { type: "system", package: "gh" },
+      { type: "system", package: "jq" },
+    ]);
+  });
+
   it("defaults GitHub App permissions and user OAuth scopes to all available app access", () => {
     const plugin = githubPlugin();
 
@@ -554,6 +561,36 @@ describe("github plugin", () => {
       grantForEgress({
         method: "POST",
         url: "https://api.github.com/repos/getsentry/junior/forks",
+      }),
+    ).rejects.toThrow(
+      "GitHub write request is not an explicitly allowed Junior operation.",
+    );
+  });
+
+  it("uses repository-scoped installation credentials for GitHub user-attachment uploads", async () => {
+    await expect(
+      grantForEgress({
+        method: "POST",
+        url: "https://uploads.github.com/user-attachments/assets?name=screenshot.png&content_type=image%2Fpng&repository_id=123",
+      }),
+    ).resolves.toMatchObject({
+      name: "installation-write",
+      access: "write",
+      leaseScope: "repository-id:123",
+      reason: "github.asset-upload",
+    });
+    await expect(
+      grantForEgress({
+        method: "POST",
+        url: "https://uploads.github.com/user-attachments/assets?name=screenshot.png",
+      }),
+    ).rejects.toThrow(
+      "GitHub asset upload request is missing a valid repository_id.",
+    );
+    await expect(
+      grantForEgress({
+        method: "POST",
+        url: "https://uploads.github.com/unrelated",
       }),
     ).rejects.toThrow(
       "GitHub write request is not an explicitly allowed Junior operation.",
@@ -1635,6 +1672,49 @@ Conversation: \`local:test:old-conversation\`
     });
   });
 
+  it("issues repository-scoped installation credentials for asset uploads", async () => {
+    const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 })
+      .privateKey.export({ type: "pkcs8", format: "pem" })
+      .toString();
+    process.env.GITHUB_APP_ID = "123";
+    process.env.GITHUB_INSTALLATION_ID = "456";
+    process.env.GITHUB_APP_PRIVATE_KEY = privateKey;
+    const requests = mockGitHubInstallationApi();
+    const plugin = githubPlugin();
+
+    const result = await plugin.hooks?.issueCredential?.({
+      actor: { platform: "system", name: "resource-event" },
+      grant: {
+        name: "installation-write",
+        access: "write",
+        leaseScope: "repository-id:789",
+        reason: "github.asset-upload",
+      },
+      db,
+      log: pluginLog,
+      plugin: { name: "github" },
+      tokens: {},
+    });
+
+    expect(result).toMatchObject({
+      type: "lease",
+      lease: {
+        headerTransforms: expect.arrayContaining([
+          {
+            domain: "uploads.github.com",
+            headers: { Authorization: "Bearer installation-token" },
+          },
+        ]),
+      },
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      url: "https://api.github.com/app/installations/456/access_tokens",
+      method: "POST",
+      body: { repository_ids: [789] },
+    });
+  });
+
   it("issues read-only GitHub App installation credentials from plugin hooks", async () => {
     const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 })
       .privateKey.export({ type: "pkcs8", format: "pem" })
@@ -1825,6 +1905,10 @@ Conversation: \`local:test:old-conversation\`
               Authorization: expect.stringMatching(/^Basic /),
             },
           },
+          {
+            domain: "uploads.github.com",
+            headers: { Authorization: "Bearer user-token" },
+          },
         ],
       },
     });
@@ -1920,6 +2004,10 @@ Conversation: \`local:test:old-conversation\`
               Authorization: expect.stringMatching(/^Basic /),
             },
           },
+          {
+            domain: "uploads.github.com",
+            headers: { Authorization: "Bearer delegated-token" },
+          },
         ],
       },
     });
@@ -2007,6 +2095,10 @@ Conversation: \`local:test:old-conversation\`
               Authorization: expect.stringMatching(/^Basic /),
             },
           },
+          {
+            domain: "uploads.github.com",
+            headers: { Authorization: "Bearer fresh-token" },
+          },
         ],
       },
     });
@@ -2081,6 +2173,10 @@ Conversation: \`local:test:old-conversation\`
               headers: {
                 Authorization: expect.stringMatching(/^Basic /),
               },
+            },
+            {
+              domain: "uploads.github.com",
+              headers: { Authorization: "Bearer fresh-token" },
             },
           ],
         },

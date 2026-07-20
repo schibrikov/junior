@@ -1,6 +1,5 @@
 import { promptMessageSchema } from "@sentry/junior-plugin-api";
 import type {
-  PluginConversations,
   PluginReadState,
   PluginRoute,
   PluginRouteMethod,
@@ -23,6 +22,7 @@ import type { PluginPromptContributionContext } from "@/chat/plugins/prompt";
 import { createPluginState } from "@/chat/plugins/state";
 import { SANDBOX_WORKSPACE_ROOT } from "@/chat/sandbox/paths";
 import type { AnyToolDefinition } from "@/chat/tools/definition";
+import { getDashboardConversationLink } from "@/chat/slack/dashboard-link";
 import { getSlackToolContext } from "@/chat/slack/tools/context";
 import type { ToolRuntimeContext } from "@/chat/tools/types";
 import type {
@@ -398,12 +398,18 @@ export function getPluginTools(
           userId: slackToolContext.actor?.userId,
         })
       : undefined;
+    const dashboardConversationUrl = context.conversationId
+      ? getDashboardConversationLink(context.conversationId)
+      : undefined;
     const slackContext: SlackToolRegistrationHookContext | undefined =
       slackToolContext
         ? {
             channelCapabilities: resolveChannelCapabilities(
               slackToolContext.sourceChannelId,
             ),
+            ...(dashboardConversationUrl
+              ? { conversationLink: { url: dashboardConversationUrl } }
+              : {}),
             ...(credentialSubject ? { credentialSubject } : {}),
           }
         : undefined;
@@ -833,7 +839,6 @@ function failedOperationalReport(args: {
 /** Collect read-only operational summaries exposed by plugins. */
 export async function getPluginOperationalReports(
   nowMs: number,
-  conversations: PluginConversations,
 ): Promise<PluginOperationalReport[]> {
   const reports: PluginOperationalReport[] = [];
   for (const plugin of getPlugins()) {
@@ -846,7 +851,6 @@ export async function getPluginOperationalReports(
       const state = createPluginState(pluginName);
       const report = await hook({
         ...basePluginContext(plugin),
-        conversations,
         nowMs,
         state: pluginReadState(state),
       });

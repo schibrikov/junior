@@ -254,6 +254,54 @@ describe("persistAuthPauseSessionRecord", () => {
     );
   });
 
+  it("reads legacy requester summaries and skips invalid index entries", async () => {
+    const { getStateAdapter } = await import("@/chat/state/adapter");
+    const { listBoundedAgentTurnSessionSummariesForConversation } =
+      await import("@/chat/state/turn-session");
+    const stateAdapter = getStateAdapter();
+    await stateAdapter.connect();
+    const conversationId = "slack:C123:legacy-summary";
+    const indexKey = `junior:agent_turn_session:conversation:${conversationId}:index`;
+    const requester = {
+      platform: "slack",
+      teamId: "T123",
+      userId: "U123",
+      userName: "alice",
+    };
+
+    await stateAdapter.appendToList(
+      indexKey,
+      { invalid: true },
+      { ttlMs: 60_000 },
+    );
+    await stateAdapter.appendToList(
+      indexKey,
+      {
+        version: 1,
+        conversationId,
+        cumulativeDurationMs: 0,
+        lastProgressAtMs: 2,
+        requester,
+        sessionId: "turn-legacy-summary",
+        sliceId: 1,
+        startedAtMs: 1,
+        state: "awaiting_resume",
+        updatedAtMs: 3,
+      },
+      { ttlMs: 60_000 },
+    );
+
+    await expect(
+      listBoundedAgentTurnSessionSummariesForConversation(conversationId),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        actor: requester,
+        conversationId,
+        sessionId: "turn-legacy-summary",
+      }),
+    ]);
+  });
+
   it("materializes auth completion events appended after the pause record", async () => {
     const { getAgentTurnSessionRecord, upsertAgentTurnSessionRecord } =
       await import("@/chat/state/turn-session");
@@ -652,9 +700,10 @@ describe("persistAuthPauseSessionRecord", () => {
     });
   });
 
-  it("fails timeout sessions instead of scheduling beyond the slice cap", async () => {
-    const { AGENT_CONTINUE_MAX_SLICES, persistTimeoutSessionRecord } =
+  it("fails timeout sessions instead of scheduling beyond the execution limit", async () => {
+    const { persistTimeoutSessionRecord } =
       await import("@/chat/services/turn-session-record");
+    const { botConfig } = await import("@/chat/config");
     const { getAgentTurnSessionRecord, upsertAgentTurnSessionRecord } =
       await import("@/chat/state/turn-session");
 
@@ -670,7 +719,7 @@ describe("persistAuthPauseSessionRecord", () => {
       modelId: "test/model",
       conversationId: "conversation-timeout-cap",
       sessionId: "turn-timeout-cap",
-      sliceId: AGENT_CONTINUE_MAX_SLICES,
+      sliceId: botConfig.maxSlicesPerTurn,
       state: "awaiting_resume",
       piMessages,
       resumeReason: "timeout",
@@ -682,7 +731,7 @@ describe("persistAuthPauseSessionRecord", () => {
         modelId: "test-model",
         conversationId: "conversation-timeout-cap",
         sessionId: "turn-timeout-cap",
-        currentSliceId: AGENT_CONTINUE_MAX_SLICES,
+        currentSliceId: botConfig.maxSlicesPerTurn,
         currentDurationMs: 3_000,
         messages: piMessages,
         errorMessage: "timed out again",
@@ -690,9 +739,9 @@ describe("persistAuthPauseSessionRecord", () => {
       }),
     ).resolves.toMatchObject({
       state: "failed",
-      sliceId: AGENT_CONTINUE_MAX_SLICES,
+      sliceId: botConfig.maxSlicesPerTurn,
       cumulativeDurationMs: 15_000,
-      errorMessage: expect.stringContaining("slice limit"),
+      errorMessage: expect.stringContaining("execution limit"),
       piMessages,
     });
 
@@ -700,9 +749,9 @@ describe("persistAuthPauseSessionRecord", () => {
       getAgentTurnSessionRecord("conversation-timeout-cap", "turn-timeout-cap"),
     ).resolves.toMatchObject({
       state: "failed",
-      sliceId: AGENT_CONTINUE_MAX_SLICES,
+      sliceId: botConfig.maxSlicesPerTurn,
       cumulativeDurationMs: 15_000,
-      errorMessage: expect.stringContaining("slice limit"),
+      errorMessage: expect.stringContaining("execution limit"),
       piMessages,
     });
   });

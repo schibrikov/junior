@@ -8,6 +8,7 @@ import { DirectoryRowsSkeleton } from "../../components/DirectoryRowsSkeleton";
 import { EmptyTelemetry } from "../../components/EmptyTelemetry";
 import { DirectorySortSelect } from "../../components/controls/DirectorySortSelect";
 import { Card } from "../../components/layout/Card";
+import { CardHeader } from "../../components/layout/CardHeader";
 import { DirectoryMetric } from "../../components/metrics/DirectoryMetric";
 import { formatCompactNumber, peoplePath } from "../../format";
 
@@ -25,9 +26,14 @@ function personMeta(person: ActorSummaryReport): string | undefined {
     : person.actor.email;
 }
 
-function runtimeLabel(durationMs: number, conversations: number): string {
+function runtimeLabel(
+  durationMs: number,
+  conversations: number,
+  maxUnits?: number,
+): string {
   if (durationMs <= 0 && conversations > 0) return "unknown";
-  return formatDuration(durationMs);
+  const duration = formatDuration(durationMs);
+  return maxUnits ? duration.split(" ").slice(0, maxUnits).join(" ") : duration;
 }
 
 /** Filter and order people without mutating the reporting response. */
@@ -72,16 +78,10 @@ export function PeopleDirectory(props: {
 }) {
   return (
     <Card>
-      <div className="flex items-center justify-between gap-4 border-b border-white/[0.06] px-4 py-4 sm:px-5">
-        <div>
-          <h3 className="m-0 font-mono text-[0.68rem] font-medium uppercase tracking-[0.14em] text-white/60">
-            People directory
-          </h3>
-          <p className="mt-1 mb-0 font-mono text-[0.68rem] text-white/30">
-            {props.people.length} of {props.totalPeople} verified actors
-          </p>
-        </div>
-      </div>
+      <CardHeader
+        description={`${props.people.length} of ${props.totalPeople} verified actors`}
+        title="People directory"
+      />
       <div className="grid gap-2 border-b border-white/[0.06] bg-black/15 px-3 py-3 md:grid-cols-[minmax(14rem,1fr)_minmax(10rem,14rem)]">
         <ConversationSearchInput
           label="Search people"
@@ -102,7 +102,7 @@ export function PeopleDirectory(props: {
         />
       </div>
       {props.loading ? (
-        <DirectoryRowsSkeleton />
+        <DirectoryRowsSkeleton wideRuntime />
       ) : props.people.length === 0 ? (
         <div className="p-4">
           <EmptyTelemetry>No people match this search.</EmptyTelemetry>
@@ -110,7 +110,7 @@ export function PeopleDirectory(props: {
       ) : (
         <div className="min-w-0" role="table">
           <div
-            className="grid grid-cols-[minmax(14rem,1fr)_repeat(3,minmax(5rem,auto))] items-center gap-4 border-b border-white/[0.06] bg-black/20 px-4 py-2.5 font-mono text-[0.62rem] uppercase tracking-[0.1em] text-white/30 max-md:hidden"
+            className="grid grid-cols-[minmax(14rem,1fr)_repeat(2,minmax(5rem,auto))_minmax(8rem,auto)] items-center gap-4 border-b border-white/[0.06] bg-black/20 px-4 py-2.5 font-mono text-[0.62rem] uppercase tracking-[0.1em] text-white/50 max-md:hidden"
             role="row"
           >
             <div>Person</div>
@@ -120,7 +120,7 @@ export function PeopleDirectory(props: {
           </div>
           {props.people.map((person) => (
             <Link
-              className="group grid min-w-0 grid-cols-[minmax(14rem,1fr)_repeat(3,minmax(5rem,auto))] items-center gap-4 border-b border-white/[0.055] px-4 py-3.5 text-inherit no-underline transition-colors last:border-b-0 hover:bg-white/[0.035] max-md:grid-cols-3 max-md:gap-x-3 max-md:gap-y-4"
+              className="group grid min-w-0 grid-cols-[minmax(14rem,1fr)_repeat(2,minmax(5rem,auto))_minmax(8rem,auto)] items-center gap-4 border-b border-white/[0.055] px-4 py-3.5 text-inherit no-underline transition-colors last:border-b-0 hover:bg-white/[0.035] max-md:grid-cols-3 max-md:gap-x-3 max-md:gap-y-4"
               key={person.actor.email}
               to={peoplePath(person.actor.email)}
             >
@@ -133,7 +133,7 @@ export function PeopleDirectory(props: {
                     {actorName(person)}
                   </div>
                   {personMeta(person) ? (
-                    <div className="mt-1 truncate font-mono text-[0.68rem] leading-tight text-white/35">
+                    <div className="mt-1 truncate font-mono text-[0.68rem] leading-tight text-white/55">
                       {personMeta(person)}
                     </div>
                   ) : null}
@@ -149,7 +149,16 @@ export function PeopleDirectory(props: {
               />
               <DirectoryMetric
                 label="Runtime"
-                value={runtimeLabel(person.durationMs, person.conversations)}
+                value={
+                  <>
+                    <span className="whitespace-nowrap md:hidden">
+                      {runtimeLabel(person.durationMs, person.conversations, 2)}
+                    </span>
+                    <span className="hidden whitespace-nowrap md:inline">
+                      {runtimeLabel(person.durationMs, person.conversations)}
+                    </span>
+                  </>
+                }
               />
             </Link>
           ))}

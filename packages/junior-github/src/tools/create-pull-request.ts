@@ -12,6 +12,8 @@ import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { z } from "zod";
 import { appendGitHubFooter } from "./footer.js";
+import { subscribableResourceSchema } from "@sentry/junior-plugin-api";
+import { gitHubPullRequestSubscribable } from "../resource-events/pull-request.js";
 import { appendGitHubRequesterAttribution } from "../tool-support/attribution.js";
 const GITHUB_PULL_REQUEST_CREATE_IDEMPOTENCY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GITHUB_PULL_REQUEST_CREATE_LOCK_TTL_MS = 60_000;
@@ -116,17 +118,6 @@ interface GitHubPullRequestStructuredResult
   target: "createPullRequest";
   data: GitHubPullRequestToolResult;
 }
-
-const subscribableResourceSchema = z
-  .object({
-    provider: z.string(),
-    type: z.string(),
-    resourceRef: z.string(),
-    label: z.string(),
-    supportedEvents: z.array(z.string()),
-    suggestedEvents: z.array(z.string()).optional(),
-  })
-  .strict();
 
 const gitHubPullRequestDataSchema = z.object({
   number: z.number(),
@@ -261,6 +252,7 @@ function createGitHubPullRequestRequest(
   conversationId: string,
   input: CreateGitHubPullRequestInput,
   actor: ToolRegistrationHookContext["actor"],
+  dashboardUrl?: string,
 ): Request {
   const repo = parseRepo(input.repo);
   const payload = {
@@ -270,6 +262,7 @@ function createGitHubPullRequestRequest(
     body: appendGitHubFooter(
       appendGitHubRequesterAttribution(input.body ?? "", actor),
       conversationId,
+      dashboardUrl,
     ),
     ...(input.draft !== undefined ? { draft: input.draft } : {}),
   };
@@ -327,52 +320,16 @@ async function createGitHubPullRequest(
   };
 }
 
-function gitHubPullRequestSubscribable(
-  input: CreateGitHubPullRequestInput,
-  result: GitHubPullRequestResult,
-): SubscribableResource {
-  const repo = parseRepo(input.repo);
-  const repoRef = `${repo.owner}/${repo.name}`;
-  const supportedEvents = [
-    "checks.failed",
-    "checks.recovered",
-    "comment.created",
-    "review.approved",
-    "review.changes_requested",
-    "review.commented",
-    "review_comment.created",
-    "state.merged",
-    "state.closed_unmerged",
-  ];
-  return {
-    label: `GitHub PR ${repoRef}#${result.number}`,
-    provider: "github",
-    resourceRef: `github:pull_request:${repoRef}#${result.number}`,
-    suggestedEvents: [
-      "checks.failed",
-      "comment.created",
-      "review.changes_requested",
-      "review.commented",
-      "review_comment.created",
-      "state.merged",
-      "state.closed_unmerged",
-    ],
-    supportedEvents,
-    type: "pull_request",
-  };
-}
-
 function gitHubPullRequestToolResult(
   input: CreateGitHubPullRequestInput,
   result: GitHubPullRequestResult,
 ): GitHubPullRequestToolResult {
-  if (!process.env.GITHUB_WEBHOOK_SECRET?.trim()) {
-    return result;
-  }
-  return {
-    ...result,
-    subscribable: gitHubPullRequestSubscribable(input, result),
-  };
+  const repo = parseRepo(input.repo);
+  const subscribable = gitHubPullRequestSubscribable({
+    number: result.number,
+    repo: `${repo.owner}/${repo.name}`,
+  });
+  return { ...result, ...(subscribable ? { subscribable } : {}) };
 }
 
 function gitHubPullRequestStructuredResult(
@@ -430,6 +387,7 @@ export function createGitHubPullRequestTool(ctx: ToolRegistrationHookContext) {
             conversationId,
             parsedInput,
             ctx.actor,
+            ctx.slack?.conversationLink?.url,
           );
           const pendingState: CreatePullRequestState = {
             status: "pending",

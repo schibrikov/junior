@@ -39,6 +39,7 @@ export const conversationSummaryReportSchema = z
     lastProgressAt: z.string(),
     surface: conversationSurfaceSchema,
     actorIdentity: actorIdentitySchema.optional(),
+    archivedAt: z.string().optional(),
     channel: z.string().optional(),
     channelName: z.string().optional(),
     channelNameRedacted: z.boolean().optional(),
@@ -166,10 +167,18 @@ export const conversationContextEventSchema = z.discriminatedUnion("type", [
     .strict(),
 ]);
 
+export const conversationModelUsageSchema = z
+  .object({
+    modelId: z.string(),
+    usage: conversationUsageSchema,
+  })
+  .strict();
+
 export const conversationDetailReportSchema = conversationSummaryReportSchema
   .extend({
     activity: z.array(conversationActivityReportSchema).optional(),
     modelId: z.string().optional(),
+    modelUsage: z.array(conversationModelUsageSchema).optional(),
     reasoningLevel: z.string().optional(),
     contextEvents: z.array(conversationContextEventSchema).optional(),
     transcriptAvailable: z.boolean(),
@@ -232,6 +241,15 @@ export const conversationStatsItemSchema = z
   })
   .strict();
 
+export const conversationMetricDaySchema = z
+  .object({
+    costUsd: z.number().optional(),
+    date: z.string(),
+    durationMs: z.number(),
+    tokens: z.number().optional(),
+  })
+  .strict();
+
 export const conversationStatsReportSchema = z
   .object({
     active: z.number(),
@@ -239,6 +257,7 @@ export const conversationStatsReportSchema = z
     durationMs: z.number(),
     failed: z.number(),
     generatedAt: z.string(),
+    metricDays: z.array(conversationMetricDaySchema),
     locations: z.array(conversationStatsItemSchema),
     actors: z.array(conversationStatsItemSchema),
     source: z.literal("conversation_index"),
@@ -278,6 +297,9 @@ export type ConversationToolActivityReport = z.infer<
 export type ConversationActivityReport = z.infer<
   typeof conversationActivityReportSchema
 >;
+export type ConversationModelUsage = z.infer<
+  typeof conversationModelUsageSchema
+>;
 export type ConversationDetailReport = z.infer<
   typeof conversationDetailReportSchema
 >;
@@ -286,6 +308,7 @@ export type ConversationSubagentTranscriptReport = z.infer<
 >;
 export type ConversationFeed = z.infer<typeof conversationFeedSchema>;
 export type ConversationStatsItem = z.infer<typeof conversationStatsItemSchema>;
+export type ConversationMetricDay = z.infer<typeof conversationMetricDaySchema>;
 export type ConversationStatsReport = z.infer<
   typeof conversationStatsReportSchema
 >;

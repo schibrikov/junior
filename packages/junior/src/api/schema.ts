@@ -15,6 +15,8 @@ export type {
   ConversationDetailReport,
   ConversationFeed,
   ConversationReportStatus,
+  ConversationMetricDay,
+  ConversationModelUsage,
   ConversationStatsItem,
   ConversationStatsReport,
   ConversationSubagentActivityReport,
