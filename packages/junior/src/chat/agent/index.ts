@@ -23,11 +23,11 @@ import {
   setSpanAttributes,
   setTags,
   summarizeMessageText,
+  withLogContext,
   withSpan,
   type LogContext,
 } from "@/chat/logging";
 import { getConfigDefaults } from "@/chat/configuration/defaults";
-import { runWithLogContext } from "@/chat/log-context";
 import { SkillSandbox } from "@/chat/sandbox/skill-sandbox";
 import {
   findSkillByName,
@@ -168,7 +168,7 @@ export async function executeAgentRun(
       request.routing.slackConversation?.visibility,
   });
   const credentialActor = request.routing.credentialContext?.actor;
-  return runWithLogContext(
+  return withLogContext(
     {
       conversationId:
         request.routing.correlation?.conversationId ??
