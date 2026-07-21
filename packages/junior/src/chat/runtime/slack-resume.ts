@@ -213,14 +213,12 @@ function getResumeLogContext(
   const routing = args.replyContext?.routing;
   return {
     conversationId: routing?.correlation?.conversationId ?? lockKey,
-    slackThreadId: routing?.correlation?.threadId ?? lockKey,
-    slackUserId: isUserActor(routing?.actor)
+    messageConversationId: routing?.correlation?.threadId ?? lockKey,
+    userId: isUserActor(routing?.actor)
       ? routing.actor.userId
       : routing?.correlation?.actorId,
-    slackUserName: isUserActor(routing?.actor)
-      ? routing.actor.userName
-      : undefined,
-    slackChannelId: args.channelId,
+    userName: isUserActor(routing?.actor) ? routing.actor.userName : undefined,
+    destinationName: args.channelId,
     runId: routing?.correlation?.runId,
     assistantUserName: botConfig.userName,
     modelId: botConfig.modelId,

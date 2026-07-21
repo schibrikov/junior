@@ -1,9 +1,6 @@
 import { logInfo, logWarn, summarizeMessageText } from "@/chat/logging";
 import type { LogContext } from "@/chat/logging";
-import {
-  containsNoReplyMarker,
-  isNoReplyMarker,
-} from "@/chat/no-reply";
+import { containsNoReplyMarker, isNoReplyMarker } from "@/chat/no-reply";
 import type { PiMessage } from "@/chat/pi/messages";
 import type { TurnReasoningSelection } from "@/chat/services/turn-reasoning-level";
 import type { AgentTurnUsage } from "@/chat/usage";
@@ -261,9 +258,9 @@ export function buildTurnResult(input: TurnResultInput): AgentRunResult {
   if (exactNoReplyMarker) {
     const markerCategory = reactionPerformed ? "reaction" : "none";
     const markerContext = {
-      slackThreadId: correlation?.threadId,
-      slackUserId: correlation?.actorId,
-      slackChannelId: correlation?.channelId,
+      messageConversationId: correlation?.threadId,
+      userId: correlation?.actorId,
+      destinationName: correlation?.channelId,
       runId: correlation?.runId,
       assistantUserName,
       modelId,
@@ -286,9 +283,9 @@ export function buildTurnResult(input: TurnResultInput): AgentRunResult {
     logWarn(
       "ai_no_reply_marker_mixed_text",
       {
-        slackThreadId: correlation?.threadId,
-        slackUserId: correlation?.actorId,
-        slackChannelId: correlation?.channelId,
+        messageConversationId: correlation?.threadId,
+        userId: correlation?.actorId,
+        destinationName: correlation?.channelId,
         runId: correlation?.runId,
         assistantUserName,
         modelId,
@@ -305,9 +302,9 @@ export function buildTurnResult(input: TurnResultInput): AgentRunResult {
     logWarn(
       "ai_model_response_empty",
       {
-        slackThreadId: correlation?.threadId,
-        slackUserId: correlation?.actorId,
-        slackChannelId: correlation?.channelId,
+        messageConversationId: correlation?.threadId,
+        userId: correlation?.actorId,
+        destinationName: correlation?.channelId,
         runId: correlation?.runId,
         assistantUserName,
         modelId,

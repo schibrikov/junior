@@ -284,9 +284,9 @@ async function executeAgentRunInPrivacyContext(
     const shouldTrace = shouldEmitDevAgentTrace();
     const spanContext: LogContext = {
       conversationId: sessionConversationId,
-      slackThreadId: routing.correlation?.threadId,
-      slackUserId: routing.correlation?.actorId,
-      slackChannelId: routing.correlation?.channelId,
+      messageConversationId: routing.correlation?.threadId,
+      userId: routing.correlation?.actorId,
+      destinationName: routing.correlation?.channelId,
       runId: routing.correlation?.runId,
       ...credentialActorLogContext,
       assistantUserName: botConfig.userName,
@@ -545,9 +545,9 @@ async function executeAgentRunInPrivacyContext(
 
     setTags({
       conversationId: spanContext.conversationId,
-      slackThreadId: routing.correlation?.threadId,
-      slackUserId: routing.correlation?.actorId,
-      slackChannelId: routing.correlation?.channelId,
+      messageConversationId: routing.correlation?.threadId,
+      userId: routing.correlation?.actorId,
+      destinationName: routing.correlation?.channelId,
       runId: routing.correlation?.runId,
       ...credentialActorLogContext,
       assistantUserName: botConfig.userName,
@@ -1148,9 +1148,9 @@ async function executeAgentRunInPrivacyContext(
       error,
       "assistant_reply_generation_failed",
       {
-        slackThreadId: routing.correlation?.threadId,
-        slackUserId: routing.correlation?.actorId,
-        slackChannelId: routing.correlation?.channelId,
+        messageConversationId: routing.correlation?.threadId,
+        userId: routing.correlation?.actorId,
+        destinationName: routing.correlation?.channelId,
         runId: routing.correlation?.runId,
         ...credentialActorLogContext,
         assistantUserName: botConfig.userName,
