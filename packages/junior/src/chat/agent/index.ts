@@ -27,6 +27,7 @@ import {
   type LogContext,
 } from "@/chat/logging";
 import { getConfigDefaults } from "@/chat/configuration/defaults";
+import { runWithLogContext } from "@/chat/log-context";
 import { SkillSandbox } from "@/chat/sandbox/skill-sandbox";
 import {
   findSkillByName,
@@ -166,8 +167,33 @@ export async function executeAgentRun(
       request.routing.destinationVisibility ??
       request.routing.slackConversation?.visibility,
   });
-  return runWithConversationPrivacy(conversationPrivacy ?? "private", () =>
-    executeAgentRunInPrivacyContext(request, conversationPrivacy),
+  const credentialActor = request.routing.credentialContext?.actor;
+  return runWithLogContext(
+    {
+      conversationId:
+        request.routing.correlation?.conversationId ??
+        request.routing.correlation?.threadId ??
+        request.routing.correlation?.runId,
+      messageConversationId: request.routing.correlation?.threadId,
+      destinationName: request.routing.correlation?.channelId,
+      userId: request.routing.correlation?.actorId,
+      runId: request.routing.correlation?.runId,
+      actorType: credentialActor
+        ? "type" in credentialActor
+          ? credentialActor.type
+          : "system"
+        : undefined,
+      actorId: credentialActor
+        ? "type" in credentialActor
+          ? credentialActor.userId
+          : credentialActor.name
+        : undefined,
+      assistantUserName: botConfig.userName,
+    },
+    () =>
+      runWithConversationPrivacy(conversationPrivacy ?? "private", () =>
+        executeAgentRunInPrivacyContext(request, conversationPrivacy),
+      ),
   );
 }
 
@@ -282,16 +308,7 @@ async function executeAgentRunInPrivacyContext(
       activeModelId = modelIdForProfile(botConfig, activeModelProfile);
     }
     const shouldTrace = shouldEmitDevAgentTrace();
-    const spanContext: LogContext = {
-      conversationId: sessionConversationId,
-      messageConversationId: routing.correlation?.threadId,
-      userId: routing.correlation?.actorId,
-      destinationName: routing.correlation?.channelId,
-      runId: routing.correlation?.runId,
-      ...credentialActorLogContext,
-      assistantUserName: botConfig.userName,
-      modelId: activeModelId,
-    };
+    const spanContext: LogContext = { modelId: activeModelId };
 
     // ── Skill discovery ──────────────────────────────────────────────
     const availableSkills = await discoverRunSkills({
@@ -544,7 +561,7 @@ async function executeAgentRunInPrivacyContext(
         : undefined;
 
     setTags({
-      conversationId: spanContext.conversationId,
+      conversationId: sessionConversationId,
       messageConversationId: routing.correlation?.threadId,
       userId: routing.correlation?.actorId,
       destinationName: routing.correlation?.channelId,
@@ -1147,15 +1164,7 @@ async function executeAgentRunInPrivacyContext(
     logException(
       error,
       "assistant_reply_generation_failed",
-      {
-        messageConversationId: routing.correlation?.threadId,
-        userId: routing.correlation?.actorId,
-        destinationName: routing.correlation?.channelId,
-        runId: routing.correlation?.runId,
-        ...credentialActorLogContext,
-        assistantUserName: botConfig.userName,
-        modelId: activeModelId,
-      },
+      { modelId: activeModelId },
       {},
       "executeAgentRun failed",
     );
